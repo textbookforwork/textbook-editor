@@ -180,7 +180,7 @@ export function Login() {
         style={{ height, transform: `translateX(-50%) scale(${scale})`, '--dy': `${(height - STAGE_H) / 2}px` } as React.CSSProperties}
       >
         <Brand>
-          <svg width={52} height={54} viewBox="0 0 32 32" aria-hidden="true">
+          <svg width={62} height={64} viewBox="0 0 32 32" aria-hidden="true" style={{ margin: '-5px 0' }}>
             <path d={PEBBLE_PATH} fill={LIME} />
           </svg>
           <span>
@@ -251,13 +251,17 @@ const BrandZh = styled.span`
   font-weight: 700;
   font-size: 26px;
   letter-spacing: 0.2em;
+  margin-right: -0.2em; /* 最後一字後面不留字距，英文才對得齊右端 */
   line-height: 1.2;
 `;
 
 const BrandEn = styled.span`
   display: block;
   font-family: ${(p) => p.theme.typography.fontDisplay};
+  font-weight: 500;
   font-size: 18px;
+  letter-spacing: 0.02em; /* 與「數位教科書」左右等寬 */
+  margin-right: -0.02em;
   line-height: 1.3;
 `;
 
