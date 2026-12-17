@@ -6,6 +6,7 @@ import type { Block, Column, Doc, Row } from './types';
 import { mergeSpans, sliceSpans, spliceSpans } from './spans';
 import { applyImport } from './markdown';
 import { makeRow, makeText } from './document';
+import { sameBackground } from './pageBackground';
 
 /** 元件最窄一成、最寬滿欄。再窄就點不到、再寬就擠到頁外。 */
 const clampPct = (pct: number) => Math.max(10, Math.min(100, pct));
@@ -255,10 +256,7 @@ export function applyAction(doc: Doc, action: Action): Doc {
     case 'setPageBackground': {
       const target = doc.rows.find((r) => r.id === action.rowId);
       if (!target) return doc;
-      const same =
-        (target.pageBackground?.color ?? null) === (action.background?.color ?? null) &&
-        (target.pageBackground?.assetId ?? null) === (action.background?.assetId ?? null);
-      if (same) return doc;
+      if (sameBackground(target.pageBackground, action.background)) return doc;
       return {
         ...doc,
         rows: doc.rows.map((r) => {

@@ -485,10 +485,25 @@ export type BlockType = Block['type'];
  * 沒有東西可以掛。所以前面加了內容、這一列被推到下一頁時，背景跟著走。
  */
 export type PageBackground = {
-  /** 設計系統的語意色名，或直接的 CSS 色值。 */
+  /** 設計系統的語意色名，或直接的 CSS 色值。有背景圖時，圖片沒蓋到的地方顯示這個顏色。 */
   color?: string;
-  /** 背景圖。鋪滿整頁，置中裁切。 */
+  /** 背景圖。沒有 fit 就鋪滿整頁、置中裁切。 */
   assetId?: string;
+  /** 背景圖的寬高比，上傳時讀進來（同圖片元件）。調整位置與大小要用它換算。 */
+  aspectRatio?: number;
+  /**
+   * 老師調過的位置與大小。超出頁面的部分照樣隱藏，原圖不裁。
+   * 存相對值：流式排版的頁面大小跟著螢幕變，存像素換一台螢幕就跑掉。
+   */
+  fit?: PageBackgroundFit;
+};
+
+export type PageBackgroundFit = {
+  /** 相對於「剛好鋪滿這一頁」的倍率，1 就是鋪滿，小於 1 會露出底色。 */
+  scale: number;
+  /** 圖片中心點在頁面上的位置，0–1（頁寬、頁高的比例）。 */
+  x: number;
+  y: number;
 };
 
 export type Column = {

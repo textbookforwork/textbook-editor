@@ -8,6 +8,8 @@ import type { PageBackground } from '../model/types';
 
 /**
  * 當頁背景。按鈕貼在頁面左上角的頁外，點開是一排色票與「上傳圖片」。
+ * 顏色與圖片可以並存：圖片沒蓋到的地方（縮小或移開之後）露出顏色。「清除」兩者一起清，回到白色。
+ * 上傳或更換圖片一律先鋪滿整頁，要調整再按「調整圖片」進頁面上的調整模式。
  *
  * 固定色只有白（＝沒設背景），其他顏色走淡色庫，跟儲存格背景共用（見 ColorPalette）。
  * 背景用來襯托課文，所以這一組叫淡色。
@@ -19,9 +21,11 @@ type Props = {
   /** 這一頁是接續上一段開始的，背景掛不上去（它屬於上一頁的那一列）。 */
   disabled?: boolean;
   onChange: (next: PageBackground | null) => void;
+  /** 進入頁面上的調整模式（移動、縮放背景圖）。 */
+  onAdjust: () => void;
 };
 
-export function PageBackgroundButton({ value, disabled, onChange }: Props) {
+export function PageBackgroundButton({ value, disabled, onChange, onAdjust }: Props) {
   const [open, setOpen] = useState(false);
   const btnRef = useRef<HTMLButtonElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
@@ -50,6 +54,22 @@ export function PageBackgroundButton({ value, disabled, onChange }: Props) {
   }, [open]);
 
   const has = !!(value?.color || value?.assetId);
+  const hasImage = !!value?.assetId;
+
+  // 換顏色不動圖片；選白＝拿掉顏色，圖片還在
+  const pickColor = (c: string | null) => {
+    const { color: _old, ...rest } = value ?? {};
+    const next: PageBackground = c ? { ...rest, color: c } : rest;
+    onChange(next.color || next.assetId ? next : null);
+  };
+
+  // 新圖一律鋪滿：比例跟舊圖多半不同，沿用舊的位置大小對不上
+  const upload = async () => {
+    const file = await pickFile('image/*');
+    if (!file) return;
+    const { assetId, aspectRatio } = await putImage(file);
+    onChange({ ...(value?.color ? { color: value.color } : {}), assetId, aspectRatio });
+  };
   return (
     <>
       <Btn
@@ -81,11 +101,11 @@ export function PageBackgroundButton({ value, disabled, onChange }: Props) {
               group="light"
               layout="one"
               fixed={PAGE_FIXED}
-              current={value?.assetId ? 'image' : value?.color ?? null}
+              current={value?.color ?? null}
               label="當頁背景"
-              onPick={(c) => onChange(c ? { color: c } : null)}
+              onPick={pickColor}
             />
-            {/* 成對時主要按鈕在右：清除在左、上傳圖片在右 */}
+            {/* 成對時主要按鈕在右：清除在左、上傳圖片在右。有圖時主要動作是下面整列的「調整圖片」 */}
             <Actions>
               {has && (
                 <Act type="button" onClick={() => onChange(null)}>
@@ -93,19 +113,31 @@ export function PageBackgroundButton({ value, disabled, onChange }: Props) {
                   <Icon name="x" size={16} />
                 </Act>
               )}
-              <UploadAct
-                type="button"
-                onClick={async () => {
-                  const file = await pickFile('image/*');
-                  if (!file) return;
-                  const { assetId } = await putImage(file);
-                  onChange({ ...(value?.color ? { color: value.color } : {}), assetId });
-                }}
-              >
-                上傳圖片
-                <Icon name="upload" size={16} />
-              </UploadAct>
+              {hasImage ? (
+                <Act type="button" onClick={upload}>
+                  更換圖片
+                  <Icon name="upload" size={16} />
+                </Act>
+              ) : (
+                <UploadAct type="button" onClick={upload}>
+                  上傳圖片
+                  <Icon name="upload" size={16} />
+                </UploadAct>
+              )}
             </Actions>
+            {hasImage && (
+              <Actions>
+                <UploadAct
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    onAdjust();
+                  }}
+                >
+                  調整圖片
+                </UploadAct>
+              </Actions>
+            )}
           </Pop>,
           document.body
         )}

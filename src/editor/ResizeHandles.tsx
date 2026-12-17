@@ -225,8 +225,9 @@ const pos = (h: Handle) => {
 /**
  * 白底、細灰框、淡陰影的圓點與膠囊；藍色只留給外框那條線。
  * 外框本身的直角不動。看起來小、點起來大：::after 往外多抓 8px，平板上也按得到。
+ * 背景圖的調整模式也用這一顆（PageBackgroundAdjuster），兩邊才長得一樣。
  */
-const Grip = styled.div<{ $h: Handle }>`
+export const Grip = styled.div<{ $h: Handle }>`
   position: absolute;
   pointer-events: auto;
   touch-action: none;
