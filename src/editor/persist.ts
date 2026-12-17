@@ -30,6 +30,7 @@ let activeBookId: string | null = null;
 export function setActiveBook(id: string | null) {
   activeBookId = id;
 }
+export const activeBook = () => activeBookId;
 
 /**
  * 正在編的是不是數位教科書的原本（管理員從空白本建立的）。

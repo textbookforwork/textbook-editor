@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { customSwatchCss, swatchCss, swatchRowCss } from './swatch';
+import { ColorPalette, type FixedColor } from './ColorPalette';
 import styled, { css } from 'styled-components';
 import { Icon } from '../components/Icon';
 import { pickFile, putImage, urlOf } from './assets';
@@ -9,20 +9,10 @@ import type { PageBackground } from '../model/types';
 /**
  * 當頁背景。按鈕貼在頁面左上角的頁外，點開是一排色票與「上傳圖片」。
  *
- * 色票只給淡色：背景是給課文襯的，不是給它搶的。白底為主，
- * 品牌色只拿它的淡色版。深色背景會讓黑字看不清，所以不列。
+ * 固定色只有白（＝沒設背景），其他顏色走淡色庫，跟儲存格背景共用（見 ColorPalette）。
+ * 背景用來襯托課文，所以這一組叫淡色。
  */
-const SWATCHES: { label: string; color: string | null }[] = [
-  { label: '白', color: null },
-  { label: '灰', color: '#F5F5F5' },
-  { label: '米', color: '#FBF7EE' },
-  { label: '萊姆', color: '#F9FFCF' },
-  { label: '琥珀', color: '#FDF3D1' },
-  { label: '橘', color: '#FFE7DA' },
-  { label: '森林', color: '#D9F3E8' },
-  { label: '天藍', color: '#D6F5FB' },
-  { label: '紫', color: '#E6E2F8' },
-];
+const PAGE_FIXED: FixedColor[] = [{ label: '白', value: null, display: '#FFFFFF' }];
 
 type Props = {
   value: PageBackground | undefined;
@@ -60,10 +50,6 @@ export function PageBackgroundButton({ value, disabled, onChange }: Props) {
   }, [open]);
 
   const has = !!(value?.color || value?.assetId);
-  // 不在色票裡的顏色＝老師用選色器挑的，顯示在最後那一格上
-  const custom = value?.color && !SWATCHES.some((s) => s.color === value.color) ? value.color : null;
-  const pickerRef = useRef<HTMLInputElement>(null);
-
   return (
     <>
       <Btn
@@ -91,36 +77,14 @@ export function PageBackgroundButton({ value, disabled, onChange }: Props) {
         pos &&
         createPortal(
           <Pop data-bg-popover data-ui style={pos} role="dialog" aria-label="當頁背景">
-            <Row>
-              {SWATCHES.map((s) => (
-                <Swatch
-                  key={s.label}
-                  type="button"
-                  title={s.label}
-                  $on={(value?.color ?? null) === s.color && !value?.assetId}
-                  style={{ background: s.color ?? '#fff' }}
-                  onClick={() => onChange(s.color ? { color: s.color } : null)}
-                />
-              ))}
-              {/* 最後一格開選色器（跟文字面板同一套）。選過的自訂色就留在這一格上 */}
-              <Custom
-                type="button"
-                title="自訂顏色"
-                $on={!!custom && !value?.assetId}
-                style={custom ? { background: custom } : undefined}
-                onClick={() => pickerRef.current?.click()}
-              >
-                {!custom && <Icon name="plus" size={16} />}
-                <input
-                  ref={pickerRef}
-                  type="color"
-                  value={custom ?? '#ffffff'}
-                  onChange={(e) => onChange({ color: e.target.value })}
-                  aria-label="自訂顏色"
-                  tabIndex={-1}
-                />
-              </Custom>
-            </Row>
+            <ColorPalette
+              group="light"
+              layout="one"
+              fixed={PAGE_FIXED}
+              current={value?.assetId ? 'image' : value?.color ?? null}
+              label="當頁背景"
+              onPick={(c) => onChange(c ? { color: c } : null)}
+            />
             {/* 成對時主要按鈕在右：清除在左、上傳圖片在右 */}
             <Actions>
               {has && (
@@ -214,18 +178,6 @@ const Pop = styled.div`
   /* 跟其他選單（Dropdown、文字工具的彈窗）同一款：白底圓角、用選單共用的浮層陰影（細線＋兩層陰影） */
   box-shadow: ${(p) => p.theme.shadow.popover};
   writing-mode: horizontal-tb;
-`;
-
-const Row = styled.div`
-  ${swatchRowCss}
-`;
-
-const Swatch = styled.button<{ $on: boolean }>`
-  ${swatchCss}
-`;
-
-const Custom = styled(Swatch)`
-  ${customSwatchCss}
 `;
 
 /**

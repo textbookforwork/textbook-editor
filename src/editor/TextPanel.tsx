@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { customSwatchCss, swatchCss, swatchRowCss } from './swatch';
+import { ColorPalette, dotBackground, type FixedColor } from './ColorPalette';
 import styled from 'styled-components';
 import { Icon } from '../components/Icon';
 import { useEditorCtx } from './EditorContext';
@@ -55,7 +55,6 @@ export function InlineTextTools({ block, blockId, start, end, afterFont }: Inlin
   };
   const toggle = (mark: 'underline' | 'strike' | 'overline' | 'masked') => apply({ [mark]: !all(mark) });
 
-  const color = uniform('color');
   const font = uniform('fontFamily');
   const popupId = uniform('popupId');
   const noteId = uniform('noteId');
@@ -159,7 +158,7 @@ export function InlineTextTools({ block, blockId, start, end, afterFont }: Inlin
       )}
 
       {/* 顏色放在字體和粗體之間（2026-10-27 乙練） */}
-      <TextColorButton color={color} onPick={(c) => apply({ color: c })} />
+      <TextColorButton colors={colorsOf(picked)} onPick={(c) => apply({ color: c })} />
       {afterFont}
 
       {/* 注音：按下去直接轉換並標上注音，不需彈出輸入框；全部有注音時再按一次清除 */}
@@ -213,23 +212,20 @@ export function InlineTextTools({ block, blockId, start, end, afterFont }: Inlin
 }
 
 /**
- * 色票。前兩格是設計系統的語意色（會跟著配色變），其餘是品牌輔色裡
- * 深到能當字色的那幾個。淡色（Lime、Sky、Pink）不列——在白紙上讀不到。
+ * 文字的固定色：白、淺灰、深灰、黑（2026-12-17 改，第一排剛好四色加「＋」）。
+ * 黑是「沒設」（用主要文字色 token），深灰是次要文字色 token，兩者跟著配色變。
+ * 其他顏色走一般色庫（見 ColorPalette）。
  */
-const SWATCHES: { label: string; value: string | null }[] = [
-  { label: '預設', value: null },
-  { label: '強調', value: 'accent' },
-  { label: '次要', value: 'secondary' },
-  { label: '藍', value: '#1A66C2' },
-  { label: '橘', value: '#FF854A' },
-  { label: '森林', value: '#00A36E' },
-  { label: '紫', value: '#7F6CDF' },
-  { label: '赭', value: '#93663C' },
+const TEXT_FIXED: FixedColor[] = [
+  { label: '白', value: '#FFFFFF' },
+  { label: '淺灰', value: '#9D9D9D' },
+  { label: '深灰', value: 'secondary', display: 'var(--ds-text-secondary)' },
+  { label: '黑', value: null, display: 'var(--ds-text-primary)' },
 ];
 
-/** 語意色在按鈕上也要看得到顏色，換成 token 的變數。 */
-const cssColor = (c: string) =>
-  c === 'accent' ? 'var(--ds-text-accent)' : c === 'secondary' ? 'var(--ds-text-secondary)' : c;
+/** 語意色在按鈕上也要看得到顏色，換成 token 的變數。沒設＝主要文字色。 */
+const cssColor = (c: string | null) =>
+  c === null ? 'var(--ds-text-primary)' : c === 'accent' ? 'var(--ds-text-accent)' : c === 'secondary' ? 'var(--ds-text-secondary)' : c;
 
 // ── 整段 ─────────────────────────────────────────────────
 
@@ -247,12 +243,14 @@ const ALIGN_ICON = {
   justify: 'align-justify',
 } as const;
 
-/** 文字顏色：選字時套在選到的字，整段工具列套在整段每個字（2026-10-27 乙練：兩邊都要能選） */
-function TextColorButton({ color, onPick }: { color: string | undefined; onPick: (c: string | undefined) => void }) {
+/**
+ * 文字顏色：選字時套在選到的字，整段工具列套在整段每個字（2026-10-27 乙練：兩邊都要能選）。
+ * colors 是選到的字實際用的顏色（null＝沒設）；有兩種以上就是混色，按鈕畫成圓餅、色票不圈。
+ */
+function TextColorButton({ colors, onPick }: { colors: (string | null)[]; onPick: (c: string | undefined) => void }) {
   const [open, setOpen] = useState(false);
   const colorRef = useRef<HTMLButtonElement>(null);
-  const pickerRef = useRef<HTMLInputElement>(null);
-  const customColor = color && !SWATCHES.some((s) => s.value === color) ? color : null;
+  const mixed = colors.length > 1;
   return (
     <>
   <ToolBtn
@@ -263,47 +261,29 @@ function TextColorButton({ color, onPick }: { color: string | undefined; onPick:
     title="文字顏色"
     aria-label="文字顏色"
   >
-    <ColorCircle style={{ background: color ? cssColor(color) : 'var(--ds-text-primary)' }} />
+    <ColorCircle style={{ background: dotBackground((colors.length ? colors : [null]).map(cssColor)) }} />
   </ToolBtn>
   {open && (
     <Popover anchor={colorRef.current} label="文字顏色" onClose={() => setOpen(false)}>
-      <SwatchRow>
-        {SWATCHES.map((s) => (
-          <Swatch
-            key={s.label}
-            type="button"
-            title={s.label}
-            $on={(color ?? null) === s.value}
-            style={{ background: s.value ? cssColor(s.value) : 'var(--ds-surface-raised)' }}
-            onClick={() => onPick(s.value ?? undefined)}
-          >
-            {!s.value && <Icon name="x" size={16} />}
-          </Swatch>
-        ))}
-        {/* 最後一格是選色器（跟當頁背景同一套）。選過的自訂色就留在這一格上 */}
-        <Custom
-          type="button"
-          title="自訂顏色"
-          $on={!!customColor}
-          style={customColor ? { background: customColor } : undefined}
-          onClick={() => pickerRef.current?.click()}
-        >
-          {!customColor && <Icon name="plus" size={16} />}
-          <input
-            ref={pickerRef}
-            type="color"
-            value={customColor ?? '#1a1917'}
-            onChange={(e) => onPick(e.target.value)}
-            aria-label="自訂顏色"
-            tabIndex={-1}
-          />
-        </Custom>
-      </SwatchRow>
+      <ColorPalette
+        group="normal"
+        layout="two"
+        fixed={TEXT_FIXED}
+        current={colors[0] ?? null}
+        mixed={mixed}
+        onPick={(c) => onPick(c ?? undefined)}
+        label="文字顏色"
+      />
     </Popover>
   )}
     </>
   );
 }
+
+/** 選到的字用了哪幾種顏色（沒設算一種）。空白字不算。 */
+const colorsOf = (spans: InlineSpan[]): (string | null)[] => [
+  ...new Set(spans.filter((x) => x.text).map((x) => x.color ?? null)),
+];
 
 type BlockProps = {
   block: TextBlock;
@@ -325,7 +305,6 @@ export function BlockTextTools({ block, blockId, settings }: BlockProps) {
   // 整段的字型：每個字都同一種才算有值；混用時按鈕顯示「字型」
   const fonts = new Set(block.spans.filter((x) => x.text).map((x) => x.fontFamily ?? null));
   const blockFont = fonts.size <= 1 ? ([...fonts][0] ?? null) : undefined;
-  const colors = new Set(block.spans.filter((x) => x.text).map((x) => x.color ?? null));
   const setBlockFont = (value: string | null) =>
     ed.dispatch({
       type: 'setSpans',
@@ -384,9 +363,9 @@ export function BlockTextTools({ block, blockId, settings }: BlockProps) {
         </Popover>
       )}
 
-      {/* 整段的文字顏色：每個字同色才顯示那個色，混色時顯示預設黑 */}
+      {/* 整段的文字顏色：每個字同色才圈那一格，混色時按鈕畫成圓餅 */}
       <TextColorButton
-        color={colors.size === 1 ? [...colors][0] ?? undefined : undefined}
+        colors={colorsOf(block.spans)}
         onPick={(c) => ed.dispatch({ type: 'setSpans', blockId, spans: block.spans.map(({ color: _drop, ...rest }) => (c ? { ...rest, color: c } : rest)) })}
       />
 
@@ -613,18 +592,6 @@ const Pop = styled.div`
   writing-mode: horizontal-tb;
   /* 跟工具列同字級 */
   font-size: ${(p) => p.theme.typography.bodySmSize};
-`;
-
-const SwatchRow = styled.div`
-  ${swatchRowCss}
-`;
-
-const Swatch = styled.button<{ $on: boolean }>`
-  ${swatchCss}
-`;
-
-const Custom = styled(Swatch)`
-  ${customSwatchCss}
 `;
 
 /** $compact：選項短的小選單（對齊），不必撐到 200 寬 */
