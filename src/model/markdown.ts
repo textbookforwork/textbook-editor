@@ -144,7 +144,8 @@ const cells = (line: string) =>
   line.slice(1, -1).split('|').map((c) => c.trim());
 
 export function parseMarkdown(src: string, opts: ImportOptions): ImportResult {
-  const { meta, settings, title, rest, breakAt } = parseFrontmatter(src);
+  // Windows 存的 md 是 \r\n：留著 \r 的話 frontmatter 的 --- 對不上，書目資料整段變成內文
+  const { meta, settings, title, rest, breakAt } = parseFrontmatter(src.replace(/\r\n?/g, '\n'));
   const rows: Row[] = [];
   const footnotes: Footnote[] = [];
   const unrecognized: string[] = [];
