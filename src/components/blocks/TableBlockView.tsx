@@ -65,6 +65,8 @@ export function tableStyles(
   const bgOf = (r: number, c: number): string => {
     const own = safeColor(block.cellBg?.[`${r},${c}`], '');
     if (own) return own;
+    // 快速樣式「表頭」：第一列品牌萊姆黃（2026-12-17 定）。md 匯入、只標了有表頭的表格維持淡灰
+    if (preset === 'header' && r === 0) return 'var(--ds-surface-brand)';
     if (headerRow && r === 0) return 'var(--ds-surface-sunken)';
     if (preset === 'zebra' && r % 2 === 1) return 'var(--ds-surface-sunken)';
     return 'transparent';

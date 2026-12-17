@@ -6,7 +6,7 @@ import { Icon } from '../components/Icon';
 // 快速樣式的三張縮圖直接用 Figma 匯出的圖（4892:7906），不在程式裡重畫
 import presetHeader from '../assets/table-presets/header.svg';
 import presetZebra from '../assets/table-presets/zebra.svg';
-import presetBanded from '../assets/table-presets/banded.svg';
+import presetPlain from '../assets/table-presets/plain.svg';
 import { primaryButtonCss } from '../components/buttonStyles';
 import { PanelBody, PanelClose, PanelDrawer, PanelHead, PanelTitle, useExclusivePanel } from './SidePanel';
 import { ColorPalette, dotBackground, type FixedColor } from './ColorPalette';
@@ -31,10 +31,10 @@ import type { TableBlock, TablePreset } from '../model/types';
  * 1. 浮動卡片樣式：固定於視窗左側（top: 16px, bottom: 16px, left: 16px），
  *    寬度 360px，圓角 24px，浮於上方列之上（z-index: 1000）。
  * 2. 包含五大區塊：
- *    - 快速樣式（橫向卡片縮圖：表頭淡黃、斑馬紋、無框線/簡約）
+ *    - 快速樣式（橫向卡片縮圖：表頭萊姆黃、斑馬紋淡灰、白底；縮圖照 TableBlockView 實際畫出來的樣子）
  *    - 尺寸（8×6 格子拖選 + [ 3 ] 行 [ 4 ] 列 輸入框）
- *    - 儲存格背景（白、淡黃、米黃、粉紅、水藍 + 自訂選色器，橄欖綠選取環）
- *    - 框線顏色（墨黑、深灰、中灰、淺灰、橄欖綠 + 自訂選色器，橄欖綠選取環）
+ *    - 儲存格背景（白＋淡色庫 4 格＋「＋」，見 ColorPalette）
+ *    - 框線顏色（白灰黑＋一般色庫最近新增的 1 格＋「＋」）
  *    - 線條粗細（步進器）
  * 3. 底部全寬膠囊按鈕：
  *    - 新增模式：新增表格
@@ -352,7 +352,7 @@ function LeftCardModal({
               onClick={() => handlePresetSelect('plain')}
               title="簡約白底"
             >
-              <PresetImg src={presetBanded} alt="" />
+              <PresetImg src={presetPlain} alt="" />
             </PresetTile>
           </PresetGrid>
           </Box>

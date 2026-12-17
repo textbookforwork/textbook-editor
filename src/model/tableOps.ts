@@ -14,7 +14,7 @@ import type { TableBlock, TablePreset } from './types';
 /** 快速樣式的清單與名字。順序就是面板上的順序。 */
 export const TABLE_PRESETS: { key: TablePreset; label: string }[] = [
   { key: 'plain', label: '白底黑框' },
-  { key: 'header', label: '表頭淡灰' },
+  { key: 'header', label: '表頭萊姆黃' },
   { key: 'zebra', label: '斑馬紋' },
   { key: 'borderless', label: '無框線' },
 ];
