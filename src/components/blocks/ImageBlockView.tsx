@@ -63,7 +63,8 @@ export function ImageBlockView({ block, boxStyle, onPatch, onSelect }: Props) {
     <Figure onPointerDown={onSelect}>
       {src ? (
         <Box style={boxStyle} $cropping={cropping}>
-          {/* 有裁切時，整張圖放大、往左上移，框只露出裁切那一塊（框本身的比例已經是裁切後的） */}
+          {/* 有裁切時，整張圖放大、往左上移，框只露出裁切那一塊（框本身的比例已經是裁切後的）。
+              拉寬、壓扁過（boxRatio）也是同一套：圖整張拉伸塞滿框，裁切那一塊跟著一起拉，不另外裁 */}
           <Media
             src={src}
             alt={block.alt}
@@ -79,9 +80,11 @@ export function ImageBlockView({ block, boxStyle, onPatch, onSelect }: Props) {
                     objectFit: 'fill',
                     borderRadius: 0,
                   }
-                : block.blockSize != null
-                  ? { objectFit: 'cover' } /* 老師單獨拉過一邊：框的比例跟圖不同，裁成填滿，不留白邊 */
-                  : undefined
+                : block.boxRatio
+                  ? { objectFit: 'fill' } /* 拉寬、壓扁過：圖整張跟著變形，內容完整 */
+                  : block.blockSize != null
+                    ? { objectFit: 'cover' } /* 舊存檔的框高（讀檔時會轉成裁切，這裡只是保底） */
+                    : undefined
             }
           />
           {cropping && onPatch && typeof boxStyle?.width === 'number' && typeof boxStyle?.height === 'number' && (
@@ -92,8 +95,8 @@ export function ImageBlockView({ block, boxStyle, onPatch, onSelect }: Props) {
               boxH={boxStyle.height}
               onCancel={() => setCroppingId(null)}
               onDone={(crop) => {
-                // 裁切決定了比例，之前單獨拉過的框高就不再適用
-                onPatch({ crop, blockSize: undefined });
+                // 裁切決定了比例，之前拉寬、壓扁過的框比例就不再適用
+                onPatch({ crop, blockSize: undefined, boxRatio: undefined });
                 setCroppingId(null);
               }}
             />

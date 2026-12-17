@@ -268,6 +268,13 @@ export type ImageBlock = BlockBase & {
    * 顯示用的比例由 imageRatio() 算：原圖比例 × 裁切寬 ÷ 裁切高。
    */
   crop?: { x: number; y: number; w: number; h: number };
+  /**
+   * 拖左右、上下的長條把圖拉寬、壓扁之後，框的寬高比（實體的寬÷高）。沒設＝照圖本身（裁切後）的比例。
+   * 圖整張拉伸塞進框裡，不裁——縮放與裁切是兩件事，裁切只在裁切模式裡做。
+   * 存比例不存高度：移到別欄、頁高不夠時才能整張等比縮放，不會因為寬變了高沒變而被切掉。
+   * 舊存檔用 blockSize 存框高（圖在框裡裁成填滿），讀進來時轉成等效的 crop（見 legacyImageBoxToCrop）。
+   */
+  boxRatio?: number;
   longDescription?: string;
   /**
    * 用 AI 生成的圖：這裡存老師打的描述。有這個欄位（即使是空字串）

@@ -17,7 +17,7 @@ import { MaskCover } from './MaskCover';
 import { useParagraphIndex, useParaFocus } from './ParagraphContext';
 import { paraLabel } from '../model/paragraphs';
 import { COLUMN_GAP } from '../model/pageSize';
-import { blockBox, fitTwoPerPage } from '../model/blockSizing';
+import { blockBox, fitTwoPerPage, imageRatio } from '../model/blockSizing';
 import { blockRegistry } from '../model/registry';
 import { snapPct } from '../model/snap';
 import { makeText } from '../model/document';
@@ -28,7 +28,7 @@ import { openTableInsert } from '../editor/TablePanel';
 import { useTableFrames } from './blocks/TableBlockView';
 import { DEFAULT_TAIL } from './blocks/ShapeBlockView';
 import type { PageItem } from '../model/paginate';
-import type { Block, DocSettings } from '../model/types';
+import type { Block, DocSettings, Row } from '../model/types';
 
 type Props = {
   item: PageItem;
@@ -397,15 +397,22 @@ export function RowView({
                     )}
                     {ed && mode && box && (
                       <ResizeHandles
-                        /* 多欄：跟隔壁欄交界的那一邊交給「調整欄寬」把手，這裡不再畫一顆疊在上面 */
-                        omit={[
-                          ...(ci > 0 ? [vertical ? 'n' : 'w'] : []),
-                          ...(ci < row.columns.length - 1 ? [vertical ? 's' : 'e'] : []),
-                        ] as Handle[]}
+                        /* 多欄：跟隔壁欄交界的那一邊交給「調整欄寬」把手，這裡不再畫一顆疊在上面。
+                           圖片例外：單欄、多欄的控制點一律八顆、做的事一樣，欄寬把手留在欄距中間（見下方 Divider） */
+                        omit={
+                          b.type === 'image'
+                            ? undefined
+                            : ([
+                                ...(ci > 0 ? [vertical ? 'n' : 'w'] : []),
+                                ...(ci < row.columns.length - 1 ? [vertical ? 's' : 'e'] : []),
+                              ] as Handle[])
+                        }
                         mode={mode}
                         box={box}
                         columnInline={colInline}
                         vertical={vertical}
+                        naturalRatio={b.type === 'image' ? imageRatio(b) : undefined}
+                        maxBlockSize={contentBlock}
                         onResize={(next) =>
                           ed.dispatch({
                             type: 'resizeBlock',
@@ -488,17 +495,19 @@ export function RowView({
                 {/* 兩欄之間的分隔線，拖它改兩欄的長短（文字元件的長短就是欄的長短）。
                     選了元件時把手畫在「選的那一欄」裡、壓在它藍框的那條邊上——畫在別欄再推過來的話，
                     兩欄左右寬度不同時把手會對不上。沒選時照舊在欄距中間、滑過才看得到 */}
-                {ed && ci < row.columns.length - 1 && !row.columns[ci + 1].blocks.some((b) => b.id === ed.selectedBlockId) && (
+                {/* 選的是圖片時例外：圖片自己的八個控制點佔著外框的邊，欄寬把手留在欄距中間（滑過才看得到），
+                    兩種調整分在兩個地方，不會拖同一個位置、做的事卻跟單欄時不一樣 */}
+                {ed && ci < row.columns.length - 1 && (selImage(row, ed.selectedBlockId) || !row.columns[ci + 1].blocks.some((b) => b.id === ed.selectedBlockId)) && (
                   <Divider
                     rowId={row.id}
                     widths={row.columns.map((c) => c.widthPct)}
                     index={ci}
                     vertical={vertical}
-                    shown={col.blocks.some((b) => b.id === ed.selectedBlockId) ? 'end' : null}
+                    shown={!selImage(row, ed.selectedBlockId) && col.blocks.some((b) => b.id === ed.selectedBlockId) ? 'end' : null}
                     onChange={(widths) => ed.dispatch({ type: 'setColumnWidths', rowId: row.id, widths })}
                   />
                 )}
-                {ed && ci > 0 && col.blocks.some((b) => b.id === ed.selectedBlockId) && (
+                {ed && ci > 0 && !selImage(row, ed.selectedBlockId) && col.blocks.some((b) => b.id === ed.selectedBlockId) && (
                   <Divider
                     rowId={row.id}
                     widths={row.columns.map((c) => c.widthPct)}
@@ -537,6 +546,10 @@ export function RowView({
     </Slot>
   );
 }
+
+/** 這一列裡被選的元件是圖片時回傳 true。 */
+const selImage = (row: Row, selectedId: string | null | undefined) =>
+  !!selectedId && row.columns.some((c) => c.blocks.some((b) => b.id === selectedId && b.type === 'image'));
 
 /** 欄分隔線：只調兩欄比例。拖到常用的分欄比例（1/4、1/3、一半…）會吸附。 */
 function Divider({

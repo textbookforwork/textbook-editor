@@ -29,6 +29,18 @@ export function imageRatio(block: { aspectRatio: number; crop?: { w: number; h: 
   return c && c.w > 0 && c.h > 0 ? (block.aspectRatio * c.w) / c.h : block.aspectRatio;
 }
 
+/**
+ * 圖片框的比例（實體的寬÷高）：拉寬、壓扁過就用老師拉的，否則照圖本身（裁切後）的比例。
+ * 量測、渲染、把手都走這裡。
+ */
+export function imageBoxRatio(block: {
+  aspectRatio: number;
+  crop?: { w: number; h: number };
+  boxRatio?: number;
+}): number {
+  return block.boxRatio && block.boxRatio > 0 ? block.boxRatio : imageRatio(block);
+}
+
 /** 圖形（矩形、圓角矩形、對話框）沒設寬度時的預設欄寬百分比。 */
 export const SHAPE_DEFAULT_WIDTH_PCT = 25;
 
@@ -170,13 +182,14 @@ export function blockBox(
   const explicit = block.widthPct != null;
   const wanted = (ctx.inlineSize * (block.widthPct ?? 100)) / 100;
 
-  // 圖片拖過上下（或左右）邊：框的長寬由老師決定，圖在框裡裁成填滿（見 ImageBlockView）
+  // 舊存檔：框高是固定數字、圖在框裡裁成填滿。讀檔時會轉成裁切（legacyImageBoxToCrop），這裡只是保底
   if (block.type === 'image' && block.blockSize != null) {
     return { inlineSize: wanted, blockSize: Math.min(block.blockSize, ctx.maxBlockSize) };
   }
 
   if (block.type === 'image' || block.type === 'video') {
-    const ratio = block.type === 'image' ? imageRatio(block) : 16 / 9;
+    // 拉寬、壓扁過的圖照框的比例；跟沒拉過的一樣整張等比縮放，頁高不夠就連寬一起縮，不會被切掉
+    const ratio = block.type === 'image' ? imageBoxRatio(block) : 16 / 9;
     // 老師調過尺寸就照他的，沒調過就用預設上限
     const blockSize = aspectBlockSize(ratio, { ...ctx, inlineSize: wanted }, explicit);
     // 若因為超出一頁而被縮小，inline 軸要跟著縮，否則會變形

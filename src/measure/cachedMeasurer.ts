@@ -30,7 +30,8 @@ function fingerprint(block: Block): string {
     case 'image':
       // 裁切會改變顯示比例＝改變高度，一定要進快取鍵
       const crop = block.crop ? `${block.crop.x},${block.crop.y},${block.crop.w},${block.crop.h}` : '';
-      return `${block.assetId} ${block.aspectRatio} ${crop} ${sized} ${block.hasCaption ?? ''} ${block.caption}`;
+      // 拉寬、壓扁過的框比例也會改高度
+      return `${block.assetId} ${block.aspectRatio} ${crop} ${block.boxRatio ?? ''} ${sized} ${block.hasCaption ?? ''} ${block.caption}`;
     case 'table':
       // 高度是量出來的，所以會改排版的欄位全部要進：格子內容（用 JSON，
       // 空格與分隔都算）、欄寬、列高下限、框線粗細、表頭。顏色不改尺寸，不進。

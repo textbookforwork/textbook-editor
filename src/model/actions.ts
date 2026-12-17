@@ -119,7 +119,11 @@ export type Action =
    * 拖一下會連續送幾十個，每一個都佔一次復原的話 Cmd+Z 要按到天荒地老。
    * 兩個欄位都不給就是「回到預設尺寸」。
    */
-  | { type: 'resizeBlock'; blockId: string; widthPct?: number; blockSize?: number }
+  /**
+   * widthPct、blockSize：沒帶＝清掉（回到預設）。
+   * boxRatio（只有圖片）：沒帶＝不動、null＝清掉（回到圖本身的比例）、數字＝拉寬壓扁後框的比例。
+   */
+  | { type: 'resizeBlock'; blockId: string; widthPct?: number; blockSize?: number; boxRatio?: number | null }
   | { type: 'setText'; blockId: string; text: string }
   /**
    * 連同行內標記一起換掉整段。

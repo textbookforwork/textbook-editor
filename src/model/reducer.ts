@@ -7,6 +7,7 @@ import { mergeSpans, sliceSpans, spliceSpans } from './spans';
 import { applyImport } from './markdown';
 import { makeRow, makeText } from './document';
 import { sameBackground } from './pageBackground';
+import { keepMovedImageSizes } from './imageSize';
 
 /** 元件最窄一成、最寬滿欄。再窄就點不到、再寬就擠到頁外。 */
 const clampPct = (pct: number) => Math.max(10, Math.min(100, pct));
@@ -204,7 +205,9 @@ export function applyAction(doc: Doc, action: Action): Doc {
       };
       const rest = doc.rows.map((r) => (r.id === src.id ? trimmed : r));
       const moved: Row = { id: newId('row'), breakBefore: false, columns: [col] };
-      return { ...doc, rows: prune(applyDrop(rest, moved, action.target)) };
+      const next = { ...doc, rows: prune(applyDrop(rest, moved, action.target)) };
+      // 搬過去的圖維持原本的大小，放不下才縮（見 imageSize）
+      return keepMovedImageSizes(doc, next, new Set(col.blocks.map((b) => b.id)));
     }
 
     case 'moveRow': {
@@ -223,7 +226,9 @@ export function applyAction(doc: Doc, action: Action): Doc {
       ) {
         return doc;
       }
-      return { ...doc, rows };
+      // 搬過去的圖維持原本的大小，放不下才縮（見 imageSize）
+      const movedIds = new Set(taken.columns.flatMap((c) => c.blocks.map((b) => b.id)));
+      return keepMovedImageSizes(doc, { ...doc, rows }, movedIds);
     }
 
 
@@ -275,12 +280,25 @@ export function applyAction(doc: Doc, action: Action): Doc {
         if (b.type === 'text') return b;
         const widthPct = action.widthPct === undefined ? undefined : clampPct(action.widthPct);
         const blockSize = action.blockSize === undefined ? undefined : Math.max(24, action.blockSize);
-        if (b.widthPct === widthPct && b.blockSize === blockSize) return b;
+        // 框的比例只有圖片有：沒帶就維持原值
+        const boxRatio =
+          b.type !== 'image' || action.boxRatio === undefined
+            ? b.type === 'image' ? b.boxRatio : undefined
+            : action.boxRatio ?? undefined;
+        if (
+          b.widthPct === widthPct &&
+          b.blockSize === blockSize &&
+          (b.type !== 'image' || b.boxRatio === boxRatio)
+        ) {
+          return b;
+        }
         const { widthPct: _w, blockSize: _h, ...rest } = b;
+        if (rest.type === 'image') delete (rest as { boxRatio?: number }).boxRatio;
         return {
           ...rest,
           ...(widthPct === undefined ? {} : { widthPct }),
           ...(blockSize === undefined ? {} : { blockSize }),
+          ...(boxRatio === undefined ? {} : { boxRatio }),
         } as typeof b;
       });
 
