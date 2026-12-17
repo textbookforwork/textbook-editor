@@ -210,7 +210,7 @@ const Media = styled.img`
   block-size: 100%;
   object-fit: contain;
   border-radius: ${(p) => p.theme.radius.field};
-  background: ${(p) => p.theme.surface.media};
+  /* 不鋪底色：透明 PNG 要透出後面的頁面或當頁背景 */
 `;
 
 /** 還沒有圖片時的外框：跟空的影片元件同一種樣式（淡底虛線、置中控制項）。 */
