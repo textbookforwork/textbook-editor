@@ -10,6 +10,9 @@ REPO="textbookforwork/textbook-editor"
 MSG="${1:-更新編輯器}"
 
 cd "$SRC"
+# 先自己刪掉 dist：Vite 打包前清空 dist 的那一步在 Windows 上會讓 node 當掉（0xC0000409），
+# 沒有錯誤訊息、結束碼 127。dist 不存在時打包正常（2026-12-18 查到）
+rm -rf dist
 npm run build >/dev/null
 npm test >/dev/null
 
