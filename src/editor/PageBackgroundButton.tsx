@@ -4,6 +4,7 @@ import { ColorPalette, type FixedColor } from './ColorPalette';
 import styled, { css } from 'styled-components';
 import { Icon } from '../components/Icon';
 import { pickFile, putImage, urlOf } from './assets';
+import { useEditorCtx } from './EditorContext';
 import type { PageBackground } from '../model/types';
 
 /**
@@ -29,6 +30,21 @@ export function PageBackgroundButton({ value, disabled, onChange, onAdjust }: Pr
   const [open, setOpen] = useState(false);
   const btnRef = useRef<HTMLButtonElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const ed = useEditorCtx();
+
+  // 跟浮動膠囊、插入面板同一時間只開一個：打開時放掉選取、收掉插入面板；
+  // 之後又選了元件或字（例如用鍵盤），這個彈窗就收起來
+  const toggle = () => {
+    if (!open) {
+      ed?.deselect();
+      ed?.openInsert(null);
+    }
+    setOpen(!open);
+  };
+  const busy = !!ed?.selectedBlockId || !!ed?.inlineSelection || (ed?.insertAt ?? null) !== null;
+  useEffect(() => {
+    if (busy) setOpen(false);
+  }, [busy]);
 
   useEffect(() => {
     if (!open) return;
@@ -79,7 +95,7 @@ export function PageBackgroundButton({ value, disabled, onChange, onAdjust }: Pr
         disabled={disabled}
         $open={open}
         $has={has}
-        onClick={() => setOpen((v) => !v)}
+        onClick={toggle}
         title={disabled ? '這一頁接續上一段，背景跟著上一頁' : '當頁背景'}
         aria-label="當頁背景"
       >

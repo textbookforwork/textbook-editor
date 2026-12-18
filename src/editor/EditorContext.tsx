@@ -112,13 +112,31 @@ export function EditorProvider({ editor, children }: { editor: Editor; children:
   const viewer = usePopupViewer();
   const previewPopups = useCallback((b: Block) => viewer?.open(b), [viewer]);
 
+  /** 全部放掉：選取、選字、文字游標。 */
+  const deselect = useCallback(() => {
+    const active = document.activeElement as HTMLElement | null;
+    // 文字游標還留在段落裡的話，外框消失了鍵盤卻還在打字——看起來像壞掉
+    if (active && active !== document.body && active.closest('main')) active.blur();
+    setSelectedBlockId(null);
+    setInlineSelection(null);
+  }, []);
+
+  /*
+   * 浮動膠囊跟選單（插入面板、當頁背景）同一時間只開一個：開選單就放掉選取（膠囊跟著收），
+   * 選了元件或字就收掉插入面板。側邊面板（表格、補充、媒體庫）不算，可以跟膠囊並存。
+   */
   const openInsert = useCallback((index: number | null) => {
+    if (index !== null) deselect();
     setInsertAt(index);
     // 媒體庫開著時，若使用者點了其他頁或別處的插入點，同步更新媒體庫要插入的位置
     if (index !== null) {
       openLibrary((prev) => (prev !== null ? index : prev));
     }
-  }, []);
+  }, [deselect]);
+
+  useEffect(() => {
+    if (selectedBlockId || inlineSelection) setInsertAt(null);
+  }, [selectedBlockId, inlineSelection]);
 
   const select = useCallback(
     (blockId: string | null) => {
@@ -160,14 +178,6 @@ export function EditorProvider({ editor, children }: { editor: Editor; children:
     [editor]
   );
   const { startDrag } = useRowDrag(setDraggingRowId, setDropTarget, commit);
-
-  const deselect = useCallback(() => {
-    const active = document.activeElement as HTMLElement | null;
-    // 文字游標還留在段落裡的話，外框消失了鍵盤卻還在打字——看起來像壞掉
-    if (active && active !== document.body && active.closest('main')) active.blur();
-    setSelectedBlockId(null);
-    setInlineSelection(null);
-  }, []);
 
   const paste = useCallback((): string | null => {
     const block = pasteBlock();
