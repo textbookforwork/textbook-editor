@@ -395,6 +395,23 @@ export type TableBlock = BlockBase & {
   cellBg?: Record<string, string>;
   /** 快速樣式。決定表頭、斑馬紋這類整體的底色規則，單格的 cellBg 蓋在它上面。 */
   preset?: TablePreset;
+  /**
+   * 單格的字：行內樣式與字級、行距、對齊，鍵同 cellBg（"列,欄"）。只存老師設過的格子。
+   * 字的內容仍以 cells 為準（純文字），這裡的 spans 是同一段字加上樣式。
+   */
+  cellText?: Record<string, TableCellText>;
+};
+
+/** 一格的字（2026-12-18）。跟段落一樣：選字改樣式，字級、行距、對齊套整格。 */
+export type TableCellText = {
+  /** 帶行內樣式的字（粗體、底線、顏色、字體、注音…）。沒有就照 cells 的純文字畫。 */
+  spans?: InlineSpan[];
+  /** 字級，頁座標 px。沒設＝補充文字的字級（16，跟整本檔位縮放）。 */
+  fontSize?: number;
+  /** 行距倍數。沒設＝補充文字的行距。 */
+  lineHeight?: number;
+  /** 對齊。沒設＝靠左。 */
+  align?: 'start' | 'center' | 'end' | 'justify';
 };
 
 /** 表格的快速樣式。只有四種，老師要的多半是「看起來像一張表」，不是設計工具。 */

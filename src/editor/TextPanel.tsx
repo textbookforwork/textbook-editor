@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ColorPalette, dotBackground, type FixedColor } from './ColorPalette';
+import { BOX_TEXT_FIXED, ColorPalette, dotBackground, type FixedColor } from './ColorPalette';
 import styled from 'styled-components';
 import { Icon } from '../components/Icon';
 import { useEditorCtx } from './EditorContext';
@@ -11,13 +11,16 @@ import { RANGE_KINDS, rangeKindOf } from '../model/paragraphs';
 import { newId } from '../model/ids';
 import type { RangeKind } from '../model/types';
 import { defaultLineHeight, defaultSizeOf, FONT_SIZES, INLINE_FONTS, LINE_HEIGHTS } from '../styles/roles';
-import type { DocSettings, InlineSpan, TextBlock } from '../model/types';
+import type { DocSettings, InlineSpan, TableBlock, TextBlock } from '../model/types';
+import { cellSpansOf, patchCellText, setCellSpans } from '../model/tableOps';
+import type { LiveCell } from './TablePanel';
 
 /**
  * 文字的工具。兩組，分別掛在浮動膠囊的兩種狀態裡（見 FloatingToolbar）：
  *
  *   InlineTextTools  選了幾個字 → 注音、底線、刪除線、上線、顏色、字體、掛補充
  *   BlockTextTools   選了整段   → 字級、對齊、注音、直排／橫排切換、框高
+ *   TableCellTools   表格選了格子 → 字體、顏色、字級、行距、對齊、注音；選了字再加粗體、底線、刪除線、上線
  *
  * 行內樣式走 setSpans：把選取區間切出來、套上標記、再接回原文（markSpans），
  * 跟打字寫回原文是同一條路。段落屬性走 patchBlock。
@@ -223,6 +226,9 @@ const TEXT_FIXED: FixedColor[] = [
   { label: '黑', value: null, display: 'var(--ds-text-primary)' },
 ];
 
+/** 主要文字色的色碼（色票上的「黑」）。表格的字選了它就存成沒設。 */
+const INK = '#1A1A1A';
+
 /** 語意色在按鈕上也要看得到顏色，換成 token 的變數。沒設＝主要文字色。 */
 const cssColor = (c: string | null) =>
   c === null ? 'var(--ds-text-primary)' : c === 'accent' ? 'var(--ds-text-accent)' : c === 'secondary' ? 'var(--ds-text-secondary)' : c;
@@ -247,7 +253,16 @@ const ALIGN_ICON = {
  * 文字顏色：選字時套在選到的字，整段工具列套在整段每個字（2026-10-27 乙練：兩邊都要能選）。
  * colors 是選到的字實際用的顏色（null＝沒設）；有兩種以上就是混色，按鈕畫成圓餅、色票不圈。
  */
-function TextColorButton({ colors, onPick }: { colors: (string | null)[]; onPick: (c: string | undefined) => void }) {
+function TextColorButton({
+  colors,
+  onPick,
+  box,
+}: {
+  colors: (string | null)[];
+  onPick: (c: string | undefined) => void;
+  /** 表格的字：跟圖形的字同一組，一排六格（白、黑＋短排 3 色）。黑存成沒設。 */
+  box?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const colorRef = useRef<HTMLButtonElement>(null);
   const mixed = colors.length > 1;
@@ -265,15 +280,28 @@ function TextColorButton({ colors, onPick }: { colors: (string | null)[]; onPick
   </ToolBtn>
   {open && (
     <Popover anchor={colorRef.current} label="文字顏色" onClose={() => setOpen(false)}>
-      <ColorPalette
-        group="normal"
-        layout="two"
-        fixed={TEXT_FIXED}
-        current={colors[0] ?? null}
-        mixed={mixed}
-        onPick={(c) => onPick(c ?? undefined)}
-        label="文字顏色"
-      />
+      {box ? (
+        <ColorPalette
+          group="normal"
+          layout="one"
+          short
+          fixed={BOX_TEXT_FIXED}
+          current={colors[0] ?? INK}
+          mixed={mixed}
+          onPick={(c) => onPick(c && c !== INK ? c : undefined)}
+          label="文字顏色"
+        />
+      ) : (
+        <ColorPalette
+          group="normal"
+          layout="two"
+          fixed={TEXT_FIXED}
+          current={colors[0] ?? null}
+          mixed={mixed}
+          onPick={(c) => onPick(c ?? undefined)}
+          label="文字顏色"
+        />
+      )}
     </Popover>
   )}
     </>
@@ -466,6 +494,203 @@ export function BlockTextTools({ block, blockId, settings }: BlockProps) {
         <Icon name={settings.writingMode === 'vertical' ? 'writing-horizontal' : 'writing-vertical'} size={20} />
       </ToolBtn>
 
+    </>
+  );
+}
+
+// ── 表格的格子 ───────────────────────────────────────────
+
+type CellProps = {
+  block: TableBlock;
+  blockId: string;
+  /** 要改的格子：選了一格就是那一格，選了整欄整列就是那幾格。 */
+  targets: [number, number][];
+  /** 正在打字的那一格。打到一半的字還沒寫回文件，要跟它拿。 */
+  live: LiveCell | null;
+  /** 打字中選起來的字。null＝沒選字，套整格。 */
+  range: { start: number; end: number } | null;
+};
+
+/**
+ * 表格格子的文字工具（2026-12-18 乙練定）。跟段落的工具列同一組按鈕與順序：
+ * 字體、顏色、字級、行距、對齊、注音套整格；打字時選了字，字體、顏色、注音只套那幾個字，
+ * 後面多出粗體、底線、刪除線、上線。顏色跟圖形的字同一組（一排六格）。
+ */
+export function TableCellTools({ block, blockId, targets, live, range }: CellProps) {
+  const ed = useEditorCtx()!;
+  const [open, setOpen] = useState<'font' | 'align' | null>(null);
+  const fontRef = useRef<HTMLButtonElement>(null);
+  const alignRef = useRef<HTMLButtonElement>(null);
+
+  const isLive = (r: number, c: number) => !!live && live.blockId === blockId && live.r === r && live.c === c;
+  // 打字不會讓膠囊重畫，所以字一律在用到的當下才讀（打字中的那一格跟它要），不能用畫面那一刻的
+  const read = () => targets.map(([r, c]) => ({ r, c, spans: isLive(r, c) ? live!.read() : cellSpansOf(block, r, c) }));
+  const sel = range && targets.length === 1 && isLive(targets[0][0], targets[0][1]) ? range : null;
+  const pickedOf = (cells: ReturnType<typeof read>) =>
+    sel ? sliceSpans(cells[0].spans, sel.start, sel.end) : cells.flatMap((x) => x.spans);
+  const picked = pickedOf(read());
+
+  const commit = (next: TableBlock) =>
+    ed.dispatch({ type: 'patchBlock', blockId, blockType: 'table', patch: { cells: next.cells, cellText: next.cellText } });
+
+  /** 改字：打字中的那一格交還給它自己寫（畫面、選取、文件一起），其他格一次寫回文件。 */
+  const edit = (fn: (spans: InlineSpan[]) => InlineSpan[]) => {
+    let next = block;
+    for (const x of read()) {
+      const out = fn(x.spans);
+      if (isLive(x.r, x.c)) live!.write(out);
+      else next = setCellSpans(next, x.r, x.c, out);
+    }
+    if (next !== block) commit(next);
+  };
+  const apply = (patch: Partial<SpanMarks>) =>
+    edit((sp) => (sel ? markSpans(sp, sel.start, sel.end, patch) : markSpans(sp, 0, lengthOf(sp), patch)));
+
+  const allIn = (spans: InlineSpan[], f: 'bold' | 'underline' | 'strike' | 'overline') =>
+    spans.length > 0 && spans.every((x) => x[f]);
+  const all = (f: 'bold' | 'underline' | 'strike' | 'overline') => allIn(picked, f);
+  const toggle = (f: 'bold' | 'underline' | 'strike' | 'overline') => apply({ [f]: !allIn(pickedOf(read()), f) });
+  const fonts = new Set(picked.filter((x) => x.text).map((x) => x.fontFamily ?? null));
+  const font = fonts.size <= 1 ? ([...fonts][0] ?? null) : undefined;
+  const rubyOn = hasAllRuby(picked);
+
+  // 字級、行距、對齊一律套整格，按鈕顯示第一格的
+  const own = block.cellText?.[`${targets[0][0]},${targets[0][1]}`];
+  const defaultSize = defaultSizeOf('supplement');
+  const size = own?.fontSize ?? defaultSize;
+  const sizeOptions = FONT_SIZES.includes(size) ? FONT_SIZES : [...FONT_SIZES, size].sort((a, b) => a - b);
+  const defaultLh = defaultLineHeight('supplement');
+  const lh = own?.lineHeight ?? defaultLh;
+  const lhOptions = [...new Set([...LINE_HEIGHTS, lh, defaultLh])].sort((a, b) => a - b);
+  const align = own?.align ?? 'start';
+  const patchCells = (p: Parameters<typeof patchCellText>[2]) => {
+    commit(patchCellText(block, targets, p));
+    // 下拉選完會把焦點放回它自己的按鈕，等它放完再拿回格子，才能接著打字
+    if (live && isLive(targets[0][0], targets[0][1])) setTimeout(live.refocus, 0);
+  };
+
+  return (
+    <>
+      <ToolBtn ref={fontRef} $open={open === 'font'} onClick={() => setOpen(open === 'font' ? null : 'font')} title="字體" aria-label="字體">
+        {font === undefined ? '字體' : INLINE_FONTS.find((f) => f.value === font)?.label ?? '字體'}
+        <Icon name="chevron-down" size={16} />
+      </ToolBtn>
+      {open === 'font' && (
+        <Popover anchor={fontRef.current} label="字體" onClose={() => setOpen(null)}>
+          <Menu>
+            {INLINE_FONTS.map((f) => (
+              <MenuItem
+                key={f.label}
+                type="button"
+                $on={font === f.value}
+                style={f.value ? { fontFamily: f.value } : undefined}
+                onClick={() => {
+                  apply({ fontFamily: f.value ?? undefined });
+                  setOpen(null);
+                }}
+              >
+                {f.label}
+              </MenuItem>
+            ))}
+          </Menu>
+        </Popover>
+      )}
+
+      <TextColorButton box colors={colorsOf(picked)} onPick={(c) => apply({ color: c })} />
+
+      <Dropdown
+        variant="tool"
+        value={String(size)}
+        aria-label="字級（px）"
+        title="字級"
+        options={sizeOptions.map((n) => ({ value: String(n), label: String(n) }))}
+        onChange={(v) => {
+          const n = Number(v);
+          patchCells({ fontSize: n === defaultSize ? undefined : n });
+        }}
+      />
+
+      <Dropdown
+        variant="tool"
+        icon="line-height"
+        value={String(lh)}
+        aria-label="行距（倍）"
+        title="行距"
+        options={lhOptions.map((n) => ({ value: String(n), label: String(n) }))}
+        onChange={(v) => {
+          const n = Number(v);
+          patchCells({ lineHeight: n === defaultLh ? undefined : n });
+        }}
+      />
+
+      <ToolBtn
+        ref={alignRef}
+        $value
+        $open={open === 'align'}
+        onClick={() => setOpen(open === 'align' ? null : 'align')}
+        title="對齊"
+        aria-label="對齊"
+        aria-haspopup="listbox"
+        aria-expanded={open === 'align'}
+      >
+        <AlignIcon name={ALIGN_ICON[align]} size={20} $vertical={false} />
+        <Icon name="chevron-down" size={16} />
+      </ToolBtn>
+      {open === 'align' && (
+        <Popover anchor={alignRef.current} label="對齊" onClose={() => setOpen(null)}>
+          <Menu $compact>
+            {ALIGNS.map((a) => (
+              <MenuItem
+                key={a.value}
+                type="button"
+                $on={align === a.value}
+                onClick={() => {
+                  patchCells({ align: a.value === 'start' ? undefined : a.value });
+                  setOpen(null);
+                }}
+              >
+                {a.horizontal}
+                <AlignIcon name={ALIGN_ICON[a.value]} size={16} $vertical={false} />
+              </MenuItem>
+            ))}
+          </Menu>
+        </Popover>
+      )}
+
+      {/* 注音：選了字就標那幾個字，沒選字標整格；全部都有注音時再按一次清掉 */}
+      <ToolBtn
+        $on={rubyOn}
+        onClick={() => {
+          const on = hasAllRuby(pickedOf(read()));
+          edit((sp) =>
+            sel
+              ? toggleRubySpans(sp, sel.start, sel.end)
+              : on === hasAllRuby(sp)
+                ? toggleRubySpans(sp, 0, lengthOf(sp))
+                : sp,
+          );
+        }}
+        title={rubyOn ? '取消注音' : '加上注音'}
+      >
+        注
+      </ToolBtn>
+
+      {sel && (
+        <>
+          <ToolBtn $iconOnly $on={all('bold')} onClick={() => toggle('bold')} title="粗體">
+            <Icon name="bold" size={20} label="粗體" />
+          </ToolBtn>
+          <ToolBtn $iconOnly $on={all('underline')} onClick={() => toggle('underline')} title="底線">
+            <Icon name="underline" size={20} label="底線" />
+          </ToolBtn>
+          <ToolBtn $iconOnly $on={all('strike')} onClick={() => toggle('strike')} title="刪除線">
+            <Icon name="strikethrough" size={20} label="刪除線" />
+          </ToolBtn>
+          <ToolBtn $iconOnly $on={all('overline')} onClick={() => toggle('overline')} title="上線（線段 AB）">
+            <Icon name="overline" size={20} label="上線" />
+          </ToolBtn>
+        </>
+      )}
     </>
   );
 }

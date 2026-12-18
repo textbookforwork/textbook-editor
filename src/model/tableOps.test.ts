@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyPreset,
+  cellSpansOf,
+  lineCells,
+  patchCellText,
+  setCellSpans,
   deleteCol,
   deleteRow,
   insertCol,
@@ -123,5 +127,59 @@ describe('表格的結構操作', () => {
   it('md 匯入的參差表格先補方再操作', () => {
     const ragged: TableBlock = { ...newTable(2, 3), cells: [['a'], ['b', 'c']] };
     expect(insertRow(ragged, 2).cells).toEqual([['a', '', ''], ['b', 'c', ''], ['', '', '']]);
+  });
+});
+
+describe('格子裡的字', () => {
+  const bold = [{ text: '甲', bold: true }, { text: '乙' }];
+
+  it('有樣式才存 spans，cells 一律同步純文字', () => {
+    let t = setCellSpans(newTable(2, 2), 0, 1, bold);
+    expect(t.cells[0][1]).toBe('甲乙');
+    expect(t.cellText?.['0,1']?.spans).toEqual(bold);
+    t = setCellSpans(t, 0, 1, [{ text: '丙' }]);
+    expect(t.cells[0][1]).toBe('丙');
+    expect(t.cellText).toBeUndefined();
+  });
+
+  it('沒有 spans 的格子把純文字當成一段讀', () => {
+    expect(cellSpansOf(setCell(newTable(2, 2), 1, 0, '字'), 1, 0)).toEqual([{ text: '字' }]);
+    expect(cellSpansOf(newTable(2, 2), 1, 0)).toEqual([]);
+  });
+
+  it('零寬空白不收', () => {
+    const t = setCellSpans(newTable(1, 1), 0, 0, [{ text: '\u200B111' }]);
+    expect(t.cells[0][0]).toBe('111');
+  });
+
+  it('改純文字會清掉樣式，字級對齊留著', () => {
+    let t = setCellSpans(newTable(1, 1), 0, 0, bold);
+    t = patchCellText(t, [[0, 0]], { fontSize: 24, align: 'center' });
+    t = setCell(t, 0, 0, '');
+    expect(t.cellText?.['0,0']).toEqual({ fontSize: 24, align: 'center' });
+  });
+
+  it('字級回到預設（undefined）就拿掉，整格沒設定就拿掉鍵', () => {
+    let t = patchCellText(newTable(1, 1), [[0, 0]], { fontSize: 24 });
+    t = patchCellText(t, [[0, 0]], { fontSize: undefined });
+    expect(t.cellText).toBeUndefined();
+  });
+
+  it('加欄、刪列、搬欄時，樣式跟著格子走', () => {
+    let t = patchCellText(newTable(2, 2), [[1, 1]], { lineHeight: 2 });
+    t = insertCol(t, 0);
+    expect(t.cellText).toEqual({ '1,2': { lineHeight: 2 } });
+    t = moveCol(t, 2, 0);
+    expect(t.cellText).toEqual({ '1,0': { lineHeight: 2 } });
+    t = deleteRow(t, 0);
+    expect(t.cellText).toEqual({ '0,0': { lineHeight: 2 } });
+    t = deleteCol(t, 0);
+    expect(t.cellText).toBeUndefined();
+  });
+
+  it('整欄、整列的格子', () => {
+    const t = newTable(2, 3);
+    expect(lineCells(t, 'col', 1)).toEqual([[0, 1], [1, 1]]);
+    expect(lineCells(t, 'row', 1)).toEqual([[1, 0], [1, 1], [1, 2]]);
   });
 });

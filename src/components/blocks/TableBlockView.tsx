@@ -3,7 +3,17 @@ import { createPortal } from 'react-dom';
 import styled from 'styled-components';
 import { Icon } from '../Icon';
 import { useEditorCtx } from '../../editor/EditorContext';
-import { setTableCell, useTableSelection } from '../../editor/TablePanel';
+import {
+  CELL_TOOLS,
+  setCellRange,
+  setLiveCell,
+  setTableCell,
+  setTableLine,
+  tableUiNow,
+  useTableSelection,
+  type LiveCell,
+} from '../../editor/TablePanel';
+import { caretOffset, placeCaret, selectionRange, selectRange } from '../../editor/caret';
 import {
   TABLE_BORDER,
   TABLE_HINT,
@@ -16,7 +26,8 @@ import {
 } from '../../model/blockSizing';
 import * as ops from '../../model/tableOps';
 import { roleStyle } from '../../styles/roles';
-import type { TableBlock } from '../../model/types';
+import { htmlToSpans, spansToHtml } from '../../model/inlineDom';
+import type { TableBlock, TableCellText } from '../../model/types';
 
 /*
  * 表格。
@@ -65,8 +76,7 @@ export function tableStyles(
   const bgOf = (r: number, c: number): string => {
     const own = safeColor(block.cellBg?.[`${r},${c}`], '');
     if (own) return own;
-    // 快速樣式「表頭」：第一列品牌萊姆黃（2026-12-17 定）。md 匯入、只標了有表頭的表格維持淡灰
-    if (preset === 'header' && r === 0) return 'var(--ds-surface-brand)';
+    // 表頭第一列淡灰（2026-12-18 從萊姆黃改回）。快速樣式「表頭」與 md 匯入標了有表頭的同一色
     if (headerRow && r === 0) return 'var(--ds-surface-sunken)';
     if (preset === 'zebra' && r % 2 === 1) return 'var(--ds-surface-sunken)';
     return 'transparent';
@@ -91,7 +101,8 @@ export function tableStyles(
       border,
       padding: `${TABLE_PAD_Y}px ${TABLE_PAD_X}px`,
       'box-sizing': 'border-box',
-      'vertical-align': 'top',
+      // 字在格子裡上下置中（2026-12-18 乙練定）。只改字在格子裡的位置，不改列高，量到的高度不變
+      'vertical-align': 'middle',
       'text-align': 'start',
       // 可以換行。word-break 跟 .ds-rich 一致
       'white-space': 'pre-wrap',
@@ -99,6 +110,7 @@ export function tableStyles(
       overflow: 'hidden',
       'font-weight': headerRow && r === 0 ? '600' : 'inherit',
       background: bgOf(r, c),
+      ...cellFont(block.cellText?.[`${r},${c}`]),
     }),
   };
 }
@@ -113,6 +125,29 @@ const esc = (s: string) =>
 export const SAFE_COLOR = /^(#[0-9a-f]{3,8}|var\(--[a-z0-9-]+\)|transparent|rgba?\([\d\s.,%]+\))$/i;
 const safeColor = (v: string | undefined, fallback: string) =>
   v && SAFE_COLOR.test(v) ? v : fallback;
+
+/**
+ * 單格的字級、行距、對齊。字級是老師指定的絕對值（不乘檔位，跟段落的字級覆寫同一條規則），
+ * 行距沒設就照字級等比（表格的預設行高是無單位倍數，換字級自然跟著走）。
+ */
+function cellFont(t: TableCellText | undefined): Record<string, string> {
+  if (!t) return {};
+  const out: Record<string, string> = {};
+  if (t.fontSize && t.fontSize > 0) out['font-size'] = `${t.fontSize}px`;
+  if (t.lineHeight && t.lineHeight > 0) out['line-height'] = String(t.lineHeight);
+  if (t.align && t.align !== 'start') out['text-align'] = t.align;
+  return out;
+}
+
+/**
+ * 一格的 HTML。量測探針與畫面共用：有行內樣式走 spansToHtml（跟段落同一份），
+ * 素字照原樣跳脫。空格子放一個零寬空白，否則一列空白的表格會塌成 0。
+ */
+export function cellHtml(block: TableBlock, r: number, c: number): string {
+  const spans = block.cellText?.[`${r},${c}`]?.spans;
+  const html = spans ? spansToHtml(spans) : esc(block.cells[r]?.[c] ?? '');
+  return html || '&#8203;';
+}
 
 /** 字串鍵的樣式套到元素上。用 setProperty 不拼字串，值不會跳出屬性。 */
 const applyStyle = (el: HTMLElement, style: Record<string, string>) => {
@@ -141,8 +176,12 @@ export function buildTableElement(block: TableBlock, inlineSize: number, scale =
     for (let c = 0; c < block.cols; c++) {
       const td = document.createElement('td');
       applyStyle(td, s.cell(r, c));
-      // 空格也要有高度，否則一列空白的表格會塌成 0
-      td.textContent = block.cells[r]?.[c] || '​';
+      // 跟畫面同一個 class 與同一份 HTML：注音會撐高行高，少一邊量到的就跟畫出來的不一樣。
+      // spansToHtml 會跳脫文字與屬性，跟段落的探針同一條路
+      td.className = 'ds-rich';
+      // 表格永遠橫排：直排頁裡的注音、底線也要照橫排畫（同單段轉回橫排的段落）
+      td.dataset.horizontal = '';
+      td.innerHTML = cellHtml(block, r, c);
       tr.appendChild(td);
     }
     tbody.appendChild(tr);
@@ -268,6 +307,15 @@ export function TableBlockView({ block, boxStyle, sizing, scale = 1, onSelect }:
   const [menu, setMenu] = useState<Menu | null>(null);
   const [dropAt, setDropAt] = useState<{ kind: 'col' | 'row'; index: number } | null>(null);
 
+  // 選了整欄整列，膠囊的文字工具要套到那幾格，所以放進共用的選取狀態。
+  // 只清自己放的，別的表格剛選的整欄不要被這張表蓋掉
+  useEffect(() => {
+    if (!editable) return;
+    if (lineSel) setTableLine({ blockId: block.id, ...lineSel });
+    else if (sel.line?.blockId === block.id) setTableLine(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editable, lineSel, block.id]);
+
   // 表格被取消選取時，格子的選取也一起放掉。
   // 只有可編輯的那一份負責：縮圖列畫的是同一個元件但沒有編輯脈絡，
   // 它永遠是「未選取」，讓它也跑會把剛選好的格子立刻清掉
@@ -299,6 +347,8 @@ export function TableBlockView({ block, boxStyle, sizing, scale = 1, onSelect }:
    */
   const startEditing = (td: HTMLElement, seed?: string) => {
     td.contentEditable = 'true';
+    // 空格子撐高度的零寬空白先拿掉，不然它會算成第一個字，選字的位置就整個偏一格
+    if (seed === undefined && td.textContent === '\u200B') td.textContent = '';
     if (seed !== undefined) {
       td.textContent = seed;
       td.blur();
@@ -315,13 +365,102 @@ export function TableBlockView({ block, boxStyle, sizing, scale = 1, onSelect }:
     setEditing(true);
   };
 
+  /** 把格子裡現在的字（含行內樣式）寫回文件。換行是打字時直接插進去的 \n，讀回來就是字。 */
+  const save = (td: HTMLElement, r: number, c: number) => patch(ops.setCellSpans(block, r, c, htmlToSpans(td)));
+
   const commit = (td: HTMLElement, r: number, c: number) => {
-    // innerText 保留換行；最後一個換行是 contentEditable 自己補的
-    const text = td.innerText.replace(/\n$/, '');
     td.contentEditable = 'false';
     setEditing(false);
-    patch(ops.setCell(block, r, c, text));
+    save(td, r, c);
   };
+
+  // ── 打字中：把格子交給膠囊的文字工具 ──
+  // 最新的 block 放 ref：膠囊拿到的 write 是某一次畫面的閉包，寫回時要用當下的表格
+  const blockRef = useRef(block);
+  blockRef.current = block;
+  /** 膠囊改完樣式、畫面重畫之後要放回去的選取（start＝end 是只有游標）。 */
+  const pendingSel = useRef<{ start: number; end: number } | null>(null);
+  const tdAt = (r: number, c: number) => tableRef.current?.rows[r]?.cells[c] as HTMLElement | undefined;
+  /**
+   * 放游標。第幾個字落在注音字（不可編輯的原子）裡面時，改放到那個字後面——
+   * 游標留在原子裡打不進字，加完注音接著打字會整個沒反應。
+   */
+  const caretAt = (td: HTMLElement, offset: number) => {
+    placeCaret(td, offset);
+    const sel = document.getSelection();
+    const at = sel?.rangeCount ? sel.getRangeAt(0) : null;
+    const atom = at?.startContainer.parentElement?.closest('[contenteditable="false"]');
+    if (!sel || !at || !atom || !td.contains(atom)) return;
+    const r = document.createRange();
+    // 在那個字的開頭就放前面，其餘放後面
+    if (at.startOffset === 0) r.setStartBefore(atom);
+    else r.setStartAfter(atom);
+    r.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(r);
+  };
+
+  useEffect(() => {
+    if (!editable || !editing || !cell) return;
+    const { r, c } = cell;
+    const live: LiveCell = {
+      blockId: block.id,
+      r,
+      c,
+      read: () => {
+        const td = tdAt(r, c);
+        return td ? htmlToSpans(td).filter((x) => x.text || x.footnoteRef) : [];
+      },
+      write: (spans) => {
+        const td = tdAt(r, c);
+        if (!td) return;
+        const focused = document.activeElement === td;
+        const caret = focused ? caretOffset(td) : null;
+        const range = focused ? (selectionRange(td) ?? (caret !== null ? { start: caret, end: caret } : null)) : null;
+        td.innerHTML = spansToHtml(spans);
+        // 焦點在膠囊的選色器裡時不搶回來；選取範圍還記在共用狀態，下一次套用照樣對得上
+        if (range) {
+          if (range.start === range.end) caretAt(td, range.start);
+          else selectRange(td, range.start, range.end);
+          pendingSel.current = range;
+        }
+        patch(ops.setCellSpans(blockRef.current, r, c, spans));
+      },
+      refocus: () => {
+        const td = tdAt(r, c);
+        if (!td || document.activeElement === td) return;
+        td.focus({ preventScroll: true });
+        const range = tableUiNow().range;
+        if (range) selectRange(td, range.start, range.end);
+        else placeCaret(td, (td.textContent ?? '').length);
+      },
+    };
+    setLiveCell(live);
+    const report = () => {
+      // 焦點移進膠囊、選單、選色器時，留著原本選的字
+      if (document.activeElement?.closest(CELL_TOOLS)) return;
+      const td = tdAt(r, c);
+      setCellRange(td ? selectionRange(td) : null);
+    };
+    report();
+    document.addEventListener('selectionchange', report);
+    return () => {
+      document.removeEventListener('selectionchange', report);
+      setLiveCell(null);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editable, editing, cell, block.id]);
+
+  // 寫回文件後格子會整個重畫（innerHTML 換掉），選取跟著不見，畫完再放回去
+  useLayoutEffect(() => {
+    const range = pendingSel.current;
+    if (!range || !cell || !editing) return;
+    pendingSel.current = null;
+    const td = tdAt(cell.r, cell.c);
+    if (!td || document.activeElement !== td) return;
+    if (range.start === range.end) caretAt(td, range.start);
+    else selectRange(td, range.start, range.end);
+  });
 
   /** 頁面是 transform: scale() 縮放過的，指標給的是視窗像素，要除回版面座標。 */
   const scaleOf = () => {
@@ -481,7 +620,12 @@ export function TableBlockView({ block, boxStyle, sizing, scale = 1, onSelect }:
     // 焦點可能還留在剛放掉的格子上；不是選中的那一格就不接手，讓外面的快捷鍵處理
     if (!cell || cell.r !== r || cell.c !== c) return;
     if (editing) {
-      if (e.key === 'Enter' && !e.shiftKey) {
+      if (e.key === 'Enter' && e.shiftKey) {
+        // 換行直接插 \n（格子是 pre-wrap），不讓瀏覽器插 <br> 或 <div>——那些讀不回字
+        e.preventDefault();
+        e.stopPropagation();
+        document.execCommand('insertText', false, '\n');
+      } else if (e.key === 'Enter') {
         // Enter 收游標，格子仍是選取的；Shift+Enter 才換行
         e.preventDefault();
         e.stopPropagation();
@@ -524,16 +668,16 @@ export function TableBlockView({ block, boxStyle, sizing, scale = 1, onSelect }:
   };
 
   /**
-   * 每一格的 innerHTML 物件要在文字沒變時保持同一個：React 19 比的是物件
+   * 每一格的 innerHTML 物件要在內容沒變時保持同一個：React 19 比的是物件
    * 身分不是字串，換了物件就會重設 innerHTML——打字途中列高一變、重畫一次，
-   * 剛打的字就被清掉。所以同一段文字永遠對到同一個物件。
+   * 剛打的字就被清掉。所以同一份 HTML 永遠對到同一個物件。
    */
   const htmlCache = useRef(new Map<string, { __html: string }>());
-  const htmlOf = (text: string) => {
-    let h = htmlCache.current.get(text);
+  const htmlOf = (html: string) => {
+    let h = htmlCache.current.get(html);
     if (!h) {
-      h = { __html: esc(text) || '&#8203;' };
-      htmlCache.current.set(text, h);
+      h = { __html: html };
+      htmlCache.current.set(html, h);
     }
     return h;
   };
@@ -559,11 +703,13 @@ export function TableBlockView({ block, boxStyle, sizing, scale = 1, onSelect }:
             {Array.from({ length: block.rows }, (_, r) => (
               <tr key={r} style={{ height: styles.rowMins[r] }}>
                 {Array.from({ length: block.cols }, (_, c) => {
-                  const text = block.cells[r]?.[c] ?? '';
                   const isCell = !!cell && cell.r === r && cell.c === c;
                   return (
                     <Cell
                       key={c}
+                      className="ds-rich"
+                      // 表格永遠橫排：直排頁裡的注音、底線也要照橫排畫（同單段轉回橫排的段落）
+                      data-horizontal=""
                       style={toReact(styles.cell(r, c))}
                       $selected={isCell}
                       $editing={isCell && editing}
@@ -572,10 +718,28 @@ export function TableBlockView({ block, boxStyle, sizing, scale = 1, onSelect }:
                       suppressContentEditableWarning
                       onPointerDown={onCellDown(r, c)}
                       onKeyDown={editable ? onCellKey(r, c) : undefined}
-                      onBlur={isCell && editing ? (e) => commit(e.currentTarget, r, c) : undefined}
+                      onBlur={
+                        isCell && editing
+                          ? (e) => {
+                              // 焦點跑到膠囊、下拉選單、選色器：字先存起來，但還在打字，回來時選取還在
+                              const to = e.relatedTarget as HTMLElement | null;
+                              if (to?.closest(CELL_TOOLS)) save(e.currentTarget, r, c);
+                              else commit(e.currentTarget, r, c);
+                            }
+                          : undefined
+                      }
+                      // 貼上一律轉純文字，跟段落一樣：來源的字體大小顏色不跟著進來
+                      onPaste={
+                        isCell && editing
+                          ? (e) => {
+                              e.preventDefault();
+                              document.execCommand('insertText', false, e.clipboardData.getData('text/plain'));
+                            }
+                          : undefined
+                      }
                       // 用 innerHTML 而不是子節點：打字時瀏覽器會自己動 DOM，React 若握著舊的
-                      // 文字節點，寫回之後畫面上會出現兩份字。文字變了才整個換掉（見 htmlOf）
-                      dangerouslySetInnerHTML={htmlOf(text)}
+                      // 文字節點，寫回之後畫面上會出現兩份字。內容變了才整個換掉（見 htmlOf）
+                      dangerouslySetInnerHTML={htmlOf(cellHtml(block, r, c))}
                     />
                   );
                 })}

@@ -22,7 +22,7 @@ import {
   resizeTable,
 } from '../model/tableOps';
 import { SAFE_COLOR } from '../components/blocks/TableBlockView';
-import type { TableBlock, TablePreset } from '../model/types';
+import type { InlineSpan, TableBlock, TablePreset } from '../model/types';
 
 /*
  * 表格的左側浮動彈窗（新增表格 / 樣式設定）
@@ -31,7 +31,7 @@ import type { TableBlock, TablePreset } from '../model/types';
  * 1. 浮動卡片樣式：固定於視窗左側（top: 16px, bottom: 16px, left: 16px），
  *    寬度 360px，圓角 24px，浮於上方列之上（z-index: 1000）。
  * 2. 包含五大區塊：
- *    - 快速樣式（橫向卡片縮圖：表頭萊姆黃、斑馬紋淡灰、白底；縮圖照 TableBlockView 實際畫出來的樣子）
+ *    - 快速樣式（橫向卡片縮圖：表頭淡灰、斑馬紋淡灰、白底；縮圖照 TableBlockView 實際畫出來的樣子）
  *    - 尺寸（8×6 格子拖選 + [ 3 ] 行 [ 4 ] 列 輸入框）
  *    - 儲存格背景（白＋淡色庫 4 格＋「＋」，見 ColorPalette）
  *    - 框線顏色（白灰黑＋一般色庫最近新增的 1 格＋「＋」）
@@ -44,13 +44,36 @@ import type { TableBlock, TablePreset } from '../model/types';
 // ── 選格與彈窗狀態的 store ──────────────────────────────────
 
 export type TableCell = { blockId: string; r: number; c: number };
+/** 選了整欄或整列（從欄、列的「更多」點的）。 */
+export type TableLine = { blockId: string; kind: 'col' | 'row'; index: number };
+/**
+ * 正在打字的那一格。格子是非受控的 contentEditable，打到一半的字還沒寫回文件，
+ * 所以膠囊要改樣式時先跟它要現在的字（read），改完交還給它（write）——
+ * 它負責換掉畫面、把選取放回原處、再寫回文件。
+ */
+export type LiveCell = TableCell & {
+  read: () => InlineSpan[];
+  write: (spans: InlineSpan[]) => void;
+  /** 下拉選單選完會把焦點留在按鈕上，叫它把焦點與選取拿回格子。 */
+  refocus: () => void;
+};
+
+/**
+ * 焦點移到這些地方時，格子還在打字：膠囊、它的選單與選色器、編輯器的面板。
+ * 字先存起來，但不收游標，回來時選的字還在。
+ */
+export const CELL_TOOLS = '[data-capsule], [data-text-popover], [data-ui]';
 type TableUi = {
   cell: TableCell | null;
   panel: boolean;
   insertAt: number | null;
+  line: TableLine | null;
+  live: LiveCell | null;
+  /** 打字中的格子裡選起來的字（第幾個字到第幾個字）。只有游標、沒選字是 null。 */
+  range: { start: number; end: number } | null;
 };
 
-let state: TableUi = { cell: null, panel: false, insertAt: null };
+let state: TableUi = { cell: null, panel: false, insertAt: null, line: null, live: null, range: null };
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 const subscribe = (l: () => void) => {
@@ -58,13 +81,36 @@ const subscribe = (l: () => void) => {
   return () => listeners.delete(l);
 };
 
+/** 不在畫面裡讀（事件、計時器）用的目前狀態。 */
+export const tableUiNow = (): TableUi => state;
+
 export function useTableSelection(): TableUi {
   return useSyncExternalStore(subscribe, () => state);
 }
 
 export function setTableCell(cell: TableCell | null) {
   if (state.cell === cell) return;
-  state = { ...state, cell };
+  // 換格子就不是整欄整列了
+  state = { ...state, cell, line: cell ? null : state.line };
+  emit();
+}
+
+export function setTableLine(line: TableLine | null) {
+  if (state.line === line) return;
+  state = { ...state, line };
+  emit();
+}
+
+export function setLiveCell(live: LiveCell | null) {
+  if (state.live === live) return;
+  state = { ...state, live, range: live ? state.range : null };
+  emit();
+}
+
+export function setCellRange(range: { start: number; end: number } | null) {
+  const same = range && state.range ? range.start === state.range.start && range.end === state.range.end : range === state.range;
+  if (same) return;
+  state = { ...state, range };
   emit();
 }
 

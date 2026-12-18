@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import styled from 'styled-components';
 import { Icon } from '../components/Icon';
-import { addLibraryColor, PALETTE_SIZE, sameColor, usePalette, type ColorGroup } from './colorLibrary';
+import { addLibraryColor, PALETTE_SIZE, recentColors, sameColor, usePalette, type ColorGroup } from './colorLibrary';
 import { addSwatchCss, emptySlotCss, swatchCss } from './swatch';
 
 /**
@@ -9,7 +9,8 @@ import { addSwatchCss, emptySlotCss, swatchCss } from './swatch';
  *
  *   兩排 two  文字：  白 灰 黑 ＋ ·      圖形：無 白 灰 黑 ＋
  *                     ○ ○ ○ ○ ○              ○ ○ ○ ○ ○      ← 一般色庫 5 格
- *   一排 one  表格框線：白 灰 黑 ○ ＋           ← 一般色庫只露 1 格，放最近新增的
+ *   一排 one  圖形與表格的字：白 黑 ○ ○ ○ ＋      ← 短排 3 格，依序填、滿了從第一格換（2026-12-18）
+ *             表格框線：白 灰 黑 ○ ＋           ← 一般色庫只露 1 格，放最近新增的
  *             頁面背景、儲存格背景：白 ○ ○ ○ ○ ＋  ← 淡色庫 4 格
  *
  * 選取環：目前的顏色跟哪一格一樣就圈哪一格；被色庫替換掉的顏色、多種顏色混選時，一格都不圈
@@ -24,12 +25,23 @@ export type FixedColor = {
   display?: string;
 };
 
+/**
+ * 圖形與表格裡的字：固定白、黑，後面露 3 格一般色庫，一排六格（2026-12-18 定）。
+ * 兩邊用同一組，改這裡就一起改。
+ */
+export const BOX_TEXT_FIXED: FixedColor[] = [
+  { label: '白', value: '#FFFFFF' },
+  { label: '黑', value: '#1A1A1A' },
+];
+
 type Props = {
   group: ColorGroup;
   fixed: FixedColor[];
   layout: 'two' | 'one';
-  /** 一排時露出幾格色庫，不給就是整組。表格框線給 1。 */
+  /** 一排時露出幾格色庫，不給就是整組。表格框線給 1，只露最近新增的那一色。 */
   slots?: number;
+  /** 用短排（3 格，各自照順序循環，見 colorLibrary）。圖形與表格的字用。 */
+  short?: boolean;
   /** 目前的值（跟 fixed.value 同一套寫法）。 */
   current: string | null;
   /** 選到兩種以上的顏色。 */
@@ -42,8 +54,9 @@ type Props = {
   stretch?: boolean;
 };
 
-export function ColorPalette({ group, fixed, layout, slots, current, mixed, onPick, onDone, label, stretch }: Props) {
+export function ColorPalette({ group, fixed, layout, slots, short, current, mixed, onPick, onDone, label, stretch }: Props) {
   const palette = usePalette(group);
+  const shortRow = usePalette('short');
   const pickerRef = useRef<HTMLInputElement>(null);
 
   // 拖動中的顏色先放在 pending，選色器關掉才記進色庫。「關掉」有好幾種樣子，每一種都要接到：
@@ -67,9 +80,10 @@ export function ColorPalette({ group, fixed, layout, slots, current, mixed, onPi
     };
   }, [group]);
 
-  const shown =
-    slots !== undefined && slots < PALETTE_SIZE[group]
-      ? [palette.last !== null ? palette.slots[palette.last] : null]
+  const shown = short
+    ? shortRow.slots
+    : slots !== undefined && slots < PALETTE_SIZE[group]
+      ? recentColors(palette, slots)
       : palette.slots;
 
   const pick = (v: string | null) => {

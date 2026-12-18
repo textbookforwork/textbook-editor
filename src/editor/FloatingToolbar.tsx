@@ -8,8 +8,9 @@ import { ShapeTools, LineTools } from './ShapeTools';
 import { findBlock } from '../model/document';
 import { sliceSpans } from '../model/spans';
 import { PICKABLE_ROLES, ROLE_LABEL, canHavePopup } from '../model/registry';
-import { BlockTextTools, InlineTextTools } from './TextPanel';
+import { BlockTextTools, InlineTextTools, TableCellTools } from './TextPanel';
 import { setTablePanel, useTableSelection } from './TablePanel';
+import { lineCells } from '../model/tableOps';
 import { useEditingWebBlockId, setEditingWebBlockId } from '../components/blocks/WebBlockView';
 import type { TextRole } from '../model/types';
 import { useParagraphIndex } from '../components/ParagraphContext';
@@ -225,6 +226,24 @@ function BlockCapsule() {
       )}
 
       {/* 尺寸只靠拖外框調，膠囊上不放「回到預設尺寸」 */}
+
+      {/* 表格選了格子（或整欄整列）：格子裡的字的工具，接在「表格」前面 */}
+      {block.type === 'table' && (tableUi.line?.blockId === id || tableUi.cell?.blockId === id) && (
+        <>
+          <TableCellTools
+            block={block}
+            blockId={id}
+            targets={
+              tableUi.line?.blockId === id
+                ? lineCells(block, tableUi.line.kind, tableUi.line.index)
+                : [[tableUi.cell!.r, tableUi.cell!.c]]
+            }
+            live={tableUi.line?.blockId === id ? null : tableUi.live}
+            range={tableUi.line?.blockId === id ? null : tableUi.range}
+          />
+          <Divider />
+        </>
+      )}
 
       {/* 表格的樣式（快速樣式、格子底色、框線）在側邊面板，膠囊上只留開關 */}
       {block.type === 'table' && (
@@ -499,7 +518,8 @@ function Capsule({ children, ...rest }: React.ComponentProps<typeof Shell>) {
           : 0;
     el.style.marginLeft = `${shift}px`;
   });
-  return createPortal(<Shell ref={ref} {...rest}>{children}</Shell>, host);
+  // data-capsule：表格的格子靠它分辨「焦點跑到工具列上」跟「打完字離開」
+  return createPortal(<Shell ref={ref} data-capsule {...rest}>{children}</Shell>, host);
 }
 
 const Shell = styled.div`

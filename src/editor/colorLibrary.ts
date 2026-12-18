@@ -7,6 +7,9 @@ import { activeBook } from './persist';
  *
  *   一般色 normal  5 格：文字、圖形（填色／外框）、線段、表格框線共用
  *   淡色   light   4 格：頁面背景、儲存格背景共用
+ *   短排   short   3 格：圖形與表格的字只露 3 格（2026-12-18）。跟一般色同一串新增，
+ *                        任何地方新增的一般色都會依序填進來，但三格有自己的位置與循環：
+ *                        A → AB → ABC → DBC → DEC，已經在的顏色不換位置
  *
  * 規則：
  * - 一開始全空，只顯示各工具自己的固定色（白灰黑等，不在這裡）。
@@ -30,9 +33,12 @@ export type Palette = {
   last: number | null;
 };
 
-export type ColorLibrary = Record<ColorGroup, Palette>;
+/** 存下來的各排。short 不是一組顏色，是一般色的另一種排法（見上方說明）。 */
+export type PaletteKey = ColorGroup | 'short';
 
-export const PALETTE_SIZE: Record<ColorGroup, number> = { normal: 5, light: 4 };
+export type ColorLibrary = Record<PaletteKey, Palette>;
+
+export const PALETTE_SIZE: Record<PaletteKey, number> = { normal: 5, light: 4, short: 3 };
 
 /** 各組固定色的色碼。選色器挑到一樣的顏色就不記進色庫。 */
 const FIXED_HEX: Record<ColorGroup, string[]> = {
@@ -58,13 +64,17 @@ export function sameColor(a: string | null | undefined, b: string | null | undef
   return normalizeColor(a) === normalizeColor(b);
 }
 
-export const emptyPalette = (group: ColorGroup): Palette => ({
-  slots: Array(PALETTE_SIZE[group]).fill(null),
+export const emptyPalette = (key: PaletteKey): Palette => ({
+  slots: Array(PALETTE_SIZE[key]).fill(null),
   next: 0,
   last: null,
 });
 
-export const emptyLibrary = (): ColorLibrary => ({ normal: emptyPalette('normal'), light: emptyPalette('light') });
+export const emptyLibrary = (): ColorLibrary => ({
+  normal: emptyPalette('normal'),
+  light: emptyPalette('light'),
+  short: emptyPalette('short'),
+});
 
 /** 新增一個顏色。純函式：同樣的輸入回同樣的結果，沒變就回原物件。 */
 export function addToPalette(p: Palette, group: ColorGroup, color: string): Palette {
@@ -77,9 +87,37 @@ export function addToPalette(p: Palette, group: ColorGroup, color: string): Pale
   return { slots, next: (p.next + 1) % slots.length, last: p.next };
 }
 
+/**
+ * 最近新增的 n 色，新的在前；不足 n 色的用 null 補（畫成虛線空格）。
+ * 表格框線只露 1 格時用；舊存檔補短排時也用它挑出最近的 3 色。
+ * 「最近」先看 last（重複選到也算），其餘照填入的先後往回數。
+ */
+export function recentColors(p: Palette, n: number): (string | null)[] {
+  const size = p.slots.length;
+  const order = [
+    ...(p.last !== null ? [p.last] : []),
+    ...Array.from({ length: size }, (_, i) => (p.next - 1 - i + size * 2) % size),
+  ];
+  const out: string[] = [];
+  for (const i of order) {
+    const c = p.slots[i];
+    if (c && !out.includes(c)) out.push(c);
+    if (out.length === n) break;
+  }
+  return [...out, ...Array(n - out.length).fill(null)];
+}
+
+/** 還沒有短排的舊存檔：拿一般色最近的 3 色，照新增的先後依序填進去。 */
+export function seedShort(normal: Palette): Palette {
+  return recentColors(normal, PALETTE_SIZE.short)
+    .filter((c): c is string => c !== null)
+    .reverse()
+    .reduce((p, c) => addToPalette(p, 'normal', c), emptyPalette('short'));
+}
+
 /** 讀回來的東西不一定是現在的形狀（手改、舊版），長度或欄位不對就修成合法的。 */
-function sanitize(raw: unknown, group: ColorGroup): Palette {
-  const size = PALETTE_SIZE[group];
+function sanitize(raw: unknown, key: PaletteKey): Palette {
+  const size = PALETTE_SIZE[key];
   const r = (raw ?? {}) as Partial<Palette>;
   const slots = Array.from({ length: size }, (_, i) => {
     const v = Array.isArray(r.slots) ? r.slots[i] : null;
@@ -105,7 +143,8 @@ function load(book: string): ColorLibrary {
       const raw = localStorage.getItem(colorsKey(book));
       if (raw) {
         const j = JSON.parse(raw) as Partial<ColorLibrary>;
-        lib = { normal: sanitize(j.normal, 'normal'), light: sanitize(j.light, 'light') };
+        const normal = sanitize(j.normal, 'normal');
+        lib = { normal, light: sanitize(j.light, 'light'), short: j.short ? sanitize(j.short, 'short') : seedShort(normal) };
       }
     } catch {
       // 壞掉就當空的
@@ -121,8 +160,10 @@ export function addLibraryColor(group: ColorGroup, color: string) {
   const book = currentBook();
   const lib = load(book);
   const next = addToPalette(lib[group], group, color);
-  if (next === lib[group]) return;
-  const updated = { ...lib, [group]: next };
+  // 一般色同時依序填進短排；短排裡已經有的顏色不動
+  const short = group === 'normal' ? addToPalette(lib.short, 'normal', color) : lib.short;
+  if (next === lib[group] && short === lib.short) return;
+  const updated = { ...lib, [group]: next, short };
   memory.set(book, updated);
   if (book !== SCRATCH) {
     try {
@@ -139,7 +180,7 @@ const subscribe = (fn: () => void) => {
   return () => listeners.delete(fn);
 };
 
-/** 這一本的某一組色庫。各面板同時開著時，一邊新增另一邊馬上看得到。 */
-export function usePalette(group: ColorGroup): Palette {
-  return useSyncExternalStore(subscribe, () => load(currentBook())[group]);
+/** 這一本的某一排色庫。各面板同時開著時，一邊新增另一邊馬上看得到。 */
+export function usePalette(key: PaletteKey): Palette {
+  return useSyncExternalStore(subscribe, () => load(currentBook())[key]);
 }

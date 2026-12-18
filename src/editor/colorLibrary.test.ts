@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addToPalette, emptyPalette, normalizeColor, sameColor } from './colorLibrary';
+import { addToPalette, emptyPalette, normalizeColor, recentColors, sameColor, seedShort } from './colorLibrary';
 
 const addAll = (colors: string[]) =>
   colors.reduce((p, c) => addToPalette(p, 'normal', c), emptyPalette('normal'));
@@ -41,5 +41,41 @@ describe('顏色庫', () => {
     expect(normalizeColor('#abc')).toBe('#AABBCC');
     expect(sameColor(null, null)).toBe(true);
     expect(sameColor(null, '#FFFFFF')).toBe(false);
+  });
+});
+
+describe('只露最近新增的一格（表格框線）', () => {
+  it('露最近新增的，重複選到也算', () => {
+    expect(recentColors(addAll(['#111111', '#222222']), 1)).toEqual(['#222222']);
+    expect(recentColors(addAll(['#111111', '#222222', '#111111']), 1)).toEqual(['#111111']);
+    expect(recentColors(emptyPalette('normal'), 1)).toEqual([null]);
+  });
+});
+
+describe('圖形與表格的字：短排 3 格', () => {
+  const A = '#AA0000', B = '#BB0000', C = '#CC0000', D = '#DD0000', E = '#EE0000';
+  const steps = (colors: string[]) => {
+    let p = emptyPalette('short');
+    return colors.map((c) => (p = addToPalette(p, 'normal', c)).slots);
+  };
+
+  it('依序填、滿了從第一格換：A → AB → ABC → DBC → DEC', () => {
+    expect(steps([A, B, C, D, E])).toEqual([
+      [A, null, null],
+      [A, B, null],
+      [A, B, C],
+      [D, B, C],
+      [D, E, C],
+    ]);
+  });
+
+  it('已經在的顏色再選一次，不換位置也不佔格', () => {
+    expect(steps([A, B, A, C]).at(-1)).toEqual([A, B, C]);
+  });
+
+  it('舊存檔沒有短排：拿一般色最近的 3 色照先後填進去', () => {
+    const normal = addAll([A, B, C, D]);
+    expect(seedShort(normal).slots).toEqual([B, C, D]);
+    expect(seedShort(normal).next).toBe(0);
   });
 });

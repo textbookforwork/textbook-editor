@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ColorPalette, dotBackground, type FixedColor } from './ColorPalette';
+import { BOX_TEXT_FIXED, ColorPalette, dotBackground, type FixedColor } from './ColorPalette';
 import styled from 'styled-components';
 import { Dropdown } from './Dropdown';
 import { Icon } from '../components/Icon';
@@ -24,13 +24,6 @@ const SHAPE_FIXED: FixedColor[] = [
 ];
 /** 線段：沒有「無」，白灰黑。 */
 const INK_FIXED: FixedColor[] = SHAPE_FIXED.slice(1);
-/** 圖形裡的字：跟文字面板同一組（白、淺灰、深灰、黑）。 */
-const SHAPE_TEXT_FIXED: FixedColor[] = [
-  { label: '白', value: '#FFFFFF' },
-  { label: '淺灰', value: '#9D9D9D' },
-  { label: '深灰', value: '#6A6A6A' },
-  { label: '黑', value: '#1A1A1A' },
-];
 
 /** 沒設時畫面上的顏色，跟 ShapeBlockView 的預設同一組 token（白底、主要文字色）。 */
 const DEFAULT_FILL = '#FFFFFF';
@@ -445,11 +438,13 @@ function TextStyleMenu({ block, onPatch }: { block: ShapeBlock; onPatch: (p: Par
       </Stepper>
 
       <StyleLabel>顏色</StyleLabel>
-      {/* 沒設過時圈住目前看到的那個顏色（跟著填色自動選墨或白），老師才知道現在是哪一色 */}
+      {/* 一排六格：白、黑＋最近新增的 3 色＋「＋」，不長第二排（跟表格的字同一組）。
+          沒設過時圈住目前看到的那個顏色（跟著填色自動選墨或白），老師才知道現在是哪一色 */}
       <ColorPalette
         group="normal"
-        layout="two"
-        fixed={SHAPE_TEXT_FIXED}
+        layout="one"
+        short
+        fixed={BOX_TEXT_FIXED}
         current={block.textColor ?? autoTextColor(block)}
         label="文字顏色"
         onPick={(c) => onPatch({ textColor: c ?? undefined })}
