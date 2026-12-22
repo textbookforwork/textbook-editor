@@ -340,7 +340,8 @@ const Card = styled.div`
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: ${(p) => p.theme.space.gapMd};
+  /* 間距收緊（2026-12-22 乙練：空格太大）：列與列 8，色塊下面多留 4 */
+  gap: ${(p) => p.theme.space.gapSm};
   padding: ${(p) => p.theme.space.insetSm};
   border-radius: ${(p) => p.theme.radius.panel};
   /* 浮層一律淡白底（#FAFAFA），陰影用選單共用的那一組 */
@@ -356,6 +357,7 @@ const Card = styled.div`
 const Area = styled.div`
   position: relative;
   block-size: 168px;
+  margin-block-end: ${(p) => p.theme.space.gapXs};
   border-radius: ${(p) => p.theme.radius.tile};
   /* 白往右變成純色、黑由下往上蓋：就是飽和度（左右）與明度（上下） */
   background-image: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent);
@@ -401,11 +403,11 @@ const Row = styled.div`
 
 const Current = styled.span`
   flex-shrink: 0;
-  inline-size: 36px;
-  block-size: 36px;
+  inline-size: 28px;
+  block-size: 28px;
   border-radius: ${(p) => p.theme.radius.field};
-  /* 白色也要看得出邊 */
-  box-shadow: inset 0 0 0 1px ${(p) => p.theme.border.subtle};
+  /* 不畫灰框（乙練 12-22：一圈灰很醜）；淡淡的影子讓白色也看得出來 */
+  box-shadow: 0 1px 3px rgba(26, 25, 23, 0.16);
 `;
 
 const Format = styled.span`
