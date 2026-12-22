@@ -7,7 +7,7 @@ import { primaryButtonCss } from '../components/buttonStyles';
 import { makeText } from '../model/document';
 import { newId } from '../model/ids';
 import { RICH_PAD, RICH_PAGE, RICH_SETTINGS, RICH_SIZING, richItemCss, richPageCss, useFitScale } from '../viewer/RichPopupView';
-import { blockBox, imageRatio } from '../model/blockSizing';
+import { blockBox } from '../model/blockSizing';
 import { ResizeHandles, resizeModeOf } from './ResizeHandles';
 import type { Block, TextRole } from '../model/types';
 import { pickFile, putFile, putImage } from './assets';
@@ -424,19 +424,10 @@ export function RichPopupModal({ pages: initial, onSave, onClose }: Props) {
                     box={blockBox(b, sizing)!}
                     columnInline={sizing.inlineSize}
                     vertical={false}
-                    naturalRatio={b.type === 'image' ? imageRatio(b) : undefined}
-                    maxBlockSize={sizing.maxBlockSize}
-                    onResize={({ boxRatio, ...next }) => {
+                    onResize={(next) => {
                       // 聲音條縮太窄，裡面的播放鈕和上傳鈕會擠出框外：最窄 360px
                       const min = b.type === 'audio' ? Math.ceil((360 / Math.max(1, sizing.inlineSize)) * 100) : 0;
-                      // 圖片拉寬、壓扁：null＝拉回原比例（清掉），沒帶＝不動
-                      const fixed = {
-                        ...next,
-                        widthPct: Math.max(min, next.widthPct ?? b.widthPct ?? 100),
-                        ...(boxRatio === undefined ? {} : { boxRatio: boxRatio ?? undefined }),
-                        // 圖片不再用固定框高（舊的大彈窗存檔可能還有），拉過就換成比例
-                        ...(b.type === 'image' ? { blockSize: undefined } : {}),
-                      };
+                      const fixed = { ...next, widthPct: Math.max(min, next.widthPct ?? b.widthPct ?? 100) };
                       tryPage(blocks.map((x) => (x.id === b.id ? ({ ...x, ...fixed } as Block) : x)));
                     }}
                   />

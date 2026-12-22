@@ -1,14 +1,13 @@
 import { newId } from './ids';
 import { tableColWidths } from './blockSizing';
-import { lengthOf } from './spans';
-import type { InlineSpan, TableBlock, TableCellText, TablePreset } from './types';
+import type { TableBlock, TablePreset } from './types';
 
 /**
  * 表格的結構操作：加減欄列、調順序、換樣式。
  *
  * 全部是純函式，回傳新的 TableBlock，交給 patchBlock 寫回。
- * 放在 model 而不是元件裡，是因為每一個操作都要同時搬四樣東西——
- * cells、colWidths／rowHeights、cellBg 與 cellText 的鍵——漏一樣，格子的底色或字的樣式就會跑到別格。
+ * 放在 model 而不是元件裡，是因為每一個操作都要同時搬三樣東西——
+ * cells、colWidths／rowHeights、cellBg 的鍵——漏一樣，格子的底色就會跑到別格。
  * 純函式才測得到這件事。
  */
 
@@ -39,31 +38,26 @@ export function newTable(rows = TABLE_DEFAULT.rows, cols = TABLE_DEFAULT.cols): 
   };
 }
 
-export const key = (r: number, c: number) => `${r},${c}`;
+const key = (r: number, c: number) => `${r},${c}`;
 const parse = (k: string): [number, number] => {
   const [r, c] = k.split(',').map(Number);
   return [r, c];
 };
 
-type CellMap = (r: number, c: number) => [number, number] | null;
-
-/** 把「列,欄」鍵的表依格子的新位置重算。回傳 null 的格子就是被刪掉的。 */
-function remapKeys<T>(table: Record<string, T> | undefined, map: CellMap): Record<string, T> | undefined {
-  if (!table) return undefined;
-  const next: Record<string, T> = {};
-  for (const [k, v] of Object.entries(table)) {
+/** 把 cellBg 的鍵依「列、欄的新位置」重算。回傳 null 的格子就是被刪掉的。 */
+function remapBg(
+  bg: Record<string, string> | undefined,
+  map: (r: number, c: number) => [number, number] | null
+): Record<string, string> | undefined {
+  if (!bg) return undefined;
+  const next: Record<string, string> = {};
+  for (const [k, color] of Object.entries(bg)) {
     const [r, c] = parse(k);
     const to = map(r, c);
-    if (to) next[key(to[0], to[1])] = v;
+    if (to) next[key(to[0], to[1])] = color;
   }
   return Object.keys(next).length > 0 ? next : undefined;
 }
-
-/** 格子搬家時，底色與字的樣式一起搬。 */
-const remapCells = (block: TableBlock, map: CellMap) => ({
-  cellBg: remapKeys(block.cellBg, map),
-  cellText: remapKeys(block.cellText, map),
-});
 
 /** 補齊 cells 的形狀：md 匯入的表格每列長度可能不一，先補成方的再操作。 */
 export function squareCells(block: TableBlock): string[][] {
@@ -72,72 +66,13 @@ export function squareCells(block: TableBlock): string[][] {
   );
 }
 
-/** 改一格的文字（純文字，原本的行內樣式一起清掉；字級、行距、對齊留著）。 */
+/** 改一格的文字。 */
 export function setCell(block: TableBlock, r: number, c: number, text: string): TableBlock {
-  return setCellSpans(block, r, c, text ? [{ text }] : []);
-}
-
-// ── 格子裡的字（2026-12-18：跟段落一樣可以選字加樣式，字級、行距、對齊一格一格設） ──
-
-/** 一格的字。有行內樣式就讀 cellText，沒有就把 cells 的純文字當成一段。 */
-export function cellSpansOf(block: TableBlock, r: number, c: number): InlineSpan[] {
-  const own = block.cellText?.[key(r, c)]?.spans;
-  if (own) return own;
-  const text = block.cells[r]?.[c] ?? '';
-  return text ? [{ text }] : [];
-}
-
-/** 有沒有任何行內樣式。全是素字就不存 spans，cells 的純文字就夠了。 */
-const styled = (spans: InlineSpan[]) => spans.some((s) => Object.keys(s).some((k) => k !== 'text'));
-
-/** 一格的文字設定改完之後收乾淨：空的欄位拿掉，整格沒設定就拿掉鍵。 */
-function writeCellText(block: TableBlock, k: string, next: TableCellText): TableBlock {
-  const clean = Object.fromEntries(Object.entries(next).filter(([, v]) => v !== undefined)) as TableCellText;
-  const table = { ...block.cellText };
-  if (Object.keys(clean).length > 0) table[k] = clean;
-  else delete table[k];
-  return { ...block, cellText: Object.keys(table).length > 0 ? table : undefined };
-}
-
-/**
- * 寫回一格的字。cells 一律同步存純文字（md、搜尋、舊的讀法都看它），
- * 有行內樣式才另外存 spans。打字時游標前的零寬空白（空格子撐高度用的）不收。
- */
-export function setCellSpans(block: TableBlock, r: number, c: number, spans: InlineSpan[]): TableBlock {
-  const clean = spans
-    .map((s) => (s.text.includes('\u200B') ? { ...s, text: s.text.replace(/\u200B/g, '') } : s))
-    .filter((s) => s.text || s.footnoteRef);
-  const text = clean.map((s) => s.text).join('');
   const cells = squareCells(block);
+  if (cells[r][c] === text) return block;
   cells[r] = cells[r].slice();
   cells[r][c] = text;
-  const k = key(r, c);
-  const own = block.cellText?.[k];
-  const next = writeCellText({ ...block, cells }, k, { ...own, spans: styled(clean) && lengthOf(clean) > 0 ? clean : undefined });
-  const same =
-    block.cells[r]?.[c] === text && JSON.stringify(own?.spans) === JSON.stringify(next.cellText?.[k]?.spans);
-  return same ? block : next;
-}
-
-/** 改幾格的字級、行距、對齊。值給 undefined 就是回到預設。 */
-export function patchCellText(
-  block: TableBlock,
-  targets: [number, number][],
-  patch: Omit<TableCellText, 'spans'>
-): TableBlock {
-  let next = block;
-  for (const [r, c] of targets) {
-    const k = key(r, c);
-    next = writeCellText(next, k, { ...next.cellText?.[k], ...patch });
-  }
-  return next;
-}
-
-/** 一整欄或一整列的格子位置。 */
-export function lineCells(block: TableBlock, kind: 'col' | 'row', index: number): [number, number][] {
-  return kind === 'col'
-    ? Array.from({ length: block.rows }, (_, r) => [r, index] as [number, number])
-    : Array.from({ length: block.cols }, (_, c) => [index, c] as [number, number]);
+  return { ...block, cells };
 }
 
 /**
@@ -155,7 +90,7 @@ export function insertCol(block: TableBlock, at: number): TableBlock {
     cols: block.cols + 1,
     cells,
     colWidths,
-    ...remapCells(block, (r, c) => [r, c >= at ? c + 1 : c]),
+    cellBg: remapBg(block.cellBg, (r, c) => [r, c >= at ? c + 1 : c]),
   };
 }
 
@@ -169,7 +104,7 @@ export function deleteCol(block: TableBlock, at: number): TableBlock {
     cols: block.cols - 1,
     cells,
     colWidths: widths,
-    ...remapCells(block, (r, c) => (c === at ? null : [r, c > at ? c - 1 : c])),
+    cellBg: remapBg(block.cellBg, (r, c) => (c === at ? null : [r, c > at ? c - 1 : c])),
   };
 }
 
@@ -187,7 +122,7 @@ export function moveCol(block: TableBlock, from: number, to: number): TableBlock
     ...block,
     cells,
     colWidths: order.map((c) => widths[c]),
-    ...remapCells(block, (r, c) => [r, pos.get(c)!]),
+    cellBg: remapBg(block.cellBg, (r, c) => [r, pos.get(c)!]),
   };
 }
 
@@ -204,7 +139,7 @@ export function insertRow(block: TableBlock, at: number): TableBlock {
     rows: block.rows + 1,
     cells,
     rowHeights: heights,
-    ...remapCells(block, (r, c) => [r >= at ? r + 1 : r, c]),
+    cellBg: remapBg(block.cellBg, (r, c) => [r >= at ? r + 1 : r, c]),
   };
 }
 
@@ -218,7 +153,7 @@ export function deleteRow(block: TableBlock, at: number): TableBlock {
     rows: block.rows - 1,
     cells,
     rowHeights: heights,
-    ...remapCells(block, (r, c) => (r === at ? null : [r > at ? r - 1 : r, c])),
+    cellBg: remapBg(block.cellBg, (r, c) => (r === at ? null : [r > at ? r - 1 : r, c])),
   };
 }
 
@@ -234,7 +169,7 @@ export function moveRow(block: TableBlock, from: number, to: number): TableBlock
     ...block,
     cells: order.map((r) => square[r]),
     rowHeights: block.rowHeights ? order.map((r) => block.rowHeights![r]) : undefined,
-    ...remapCells(block, (r, c) => [pos.get(r)!, c]),
+    cellBg: remapBg(block.cellBg, (r, c) => [pos.get(r)!, c]),
   };
 }
 

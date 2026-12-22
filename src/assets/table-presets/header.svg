@@ -1,17 +1,22 @@
 <svg width="72" height="48" viewBox="0 0 72 48" fill="none" xmlns="http://www.w3.org/2000/svg">
-<!-- 快速樣式縮圖：照 TableBlockView 實際畫出來的樣子：表頭是品牌萊姆黃 surface-brand #F0FF62（實際的淡灰是 surface-sunken #F5F5F5；縮圖太小分不出來，加深一階用 surface-muted #E5E5E5）。改表格的底色規則時一起改這裡 -->
-<g clip-path="url(#clip)">
+<g id="tablePreview">
+<g clip-path="url(#clip0_0_64)">
 <rect width="72" height="48" rx="8" fill="white"/>
-<rect y="0" width="72" height="12" fill="#E5E5E5"/>
-<path d="M24 0V48" stroke="#9D9C9A"/>
-<path d="M48 0V48" stroke="#9D9C9A"/>
-<path d="M0 12H72" stroke="#9D9C9A"/>
-<path d="M0 24H72" stroke="#9D9C9A"/>
-<path d="M0 36H72" stroke="#9D9C9A"/>
+<path id="Vector" d="M72 0H0V12H72V0Z" fill="#F0FF62"/>
+<g id="Vector_2">
+</g>
+<g id="Vector_3">
+</g>
+<path id="Vector_4" d="M24 0V48" stroke="#9D9C9A"/>
+<path id="Vector_5" d="M48 0V48" stroke="#9D9C9A"/>
+<path id="Vector_6" d="M0 12H72" stroke="#9D9C9A"/>
+<path id="Vector_7" d="M0 24H72" stroke="#9D9C9A"/>
+<path id="Vector_8" d="M0 36H72" stroke="#9D9C9A"/>
 </g>
 <rect x="0.5" y="0.5" width="71" height="47" rx="7.5" stroke="#9D9C9A"/>
+</g>
 <defs>
-<clipPath id="clip">
+<clipPath id="clip0_0_64">
 <rect width="72" height="48" rx="8" fill="white"/>
 </clipPath>
 </defs>

@@ -7,7 +7,6 @@ import { fakeMeasurer, linesOfText } from '../model/testing';
 import { applyAction } from '../model/reducer';
 import type { Doc, ImageBlock, TextBlock } from '../model/types';
 import { emptyDoc } from '../model/document';
-import { newTable } from '../model/tableOps';
 
 const PAGE = { width: 800, height: 600 };
 const OPTS = pageOptionsFor({ writingMode: 'horizontal' }, PAGE, 16);
@@ -153,20 +152,5 @@ describe('快取鍵要涵蓋所有會改變尺寸的東西', () => {
     const before = m.stats.hits;
     m.blockSize({ ...plain, spans: [{ text: '五柳先生' }] }, 400, 600);
     expect(m.stats.hits).toBe(before + 1);
-  });
-});
-
-describe('表格的字', () => {
-  it('改了某一格的字級、樣式就要重量', () => {
-    const m = withCache(fakeMeasurer);
-    const t = newTable(3, 3);
-    m.blockSize(t, 600, 800);
-    const base = m.stats.misses;
-    m.blockSize(t, 600, 800);
-    expect(m.stats.misses).toBe(base);
-    m.blockSize({ ...t, cellText: { '0,0': { fontSize: 24 } } }, 600, 800);
-    expect(m.stats.misses).toBe(base + 1);
-    m.blockSize({ ...t, cellText: { '0,0': { spans: [{ text: '字', ruby: 'ㄗˋ' }] } } }, 600, 800);
-    expect(m.stats.misses).toBe(base + 2);
   });
 });

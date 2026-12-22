@@ -33,8 +33,6 @@ export type MyBook = {
 
 const LIB_KEY = 'ds-editor:library:v1';
 const bookKey = (id: string) => `ds-editor:book:${id}`;
-/** 每本的顏色庫（editor/colorLibrary.ts）。刪書時一起清掉。 */
-export const colorsKey = (id: string) => `ds-editor:colors:${id}`;
 // 書櫃之前只有一份教材，存在這個 key。第一次打開書櫃時把它收成一本自編教材，老師之前編的不會不見
 const LEGACY_DOC_KEY = 'ds-editor:doc:v2';
 
@@ -197,7 +195,6 @@ export function adoptTextbook(id: string, doc: Doc, meta: { subject: string; pub
 export function deleteBook(id: string) {
   try {
     localStorage.removeItem(bookKey(id));
-    localStorage.removeItem(colorsKey(id));
   } catch {
     // 同 write
   }

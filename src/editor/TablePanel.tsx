@@ -6,12 +6,12 @@ import { Icon } from '../components/Icon';
 // 快速樣式的三張縮圖直接用 Figma 匯出的圖（4892:7906），不在程式裡重畫
 import presetHeader from '../assets/table-presets/header.svg';
 import presetZebra from '../assets/table-presets/zebra.svg';
-import presetPlain from '../assets/table-presets/plain.svg';
+import presetBanded from '../assets/table-presets/banded.svg';
 import { primaryButtonCss } from '../components/buttonStyles';
 import { PanelBody, PanelClose, PanelDrawer, PanelHead, PanelTitle, useExclusivePanel } from './SidePanel';
-import { ColorPalette, dotBackground, type FixedColor } from './ColorPalette';
-import { normalizeColor } from './colorLibrary';
+import { customSwatchCss, swatchCss } from './swatch';
 import { useEditorCtx } from './EditorContext';
+import { ColorPicker } from './ColorPicker';
 import { findBlock } from '../model/document';
 import { TABLE_BORDER } from '../model/blockSizing';
 import {
@@ -22,7 +22,7 @@ import {
   resizeTable,
 } from '../model/tableOps';
 import { SAFE_COLOR } from '../components/blocks/TableBlockView';
-import type { InlineSpan, TableBlock, TablePreset } from '../model/types';
+import type { TableBlock, TablePreset } from '../model/types';
 
 /*
  * 表格的左側浮動彈窗（新增表格 / 樣式設定）
@@ -31,10 +31,10 @@ import type { InlineSpan, TableBlock, TablePreset } from '../model/types';
  * 1. 浮動卡片樣式：固定於視窗左側（top: 16px, bottom: 16px, left: 16px），
  *    寬度 360px，圓角 24px，浮於上方列之上（z-index: 1000）。
  * 2. 包含五大區塊：
- *    - 快速樣式（橫向卡片縮圖：表頭淡灰、斑馬紋淡灰、白底；縮圖照 TableBlockView 實際畫出來的樣子）
+ *    - 快速樣式（橫向卡片縮圖：表頭淡黃、斑馬紋、無框線/簡約）
  *    - 尺寸（8×6 格子拖選 + [ 3 ] 行 [ 4 ] 列 輸入框）
- *    - 儲存格背景（白＋淡色庫 4 格＋「＋」，見 ColorPalette）
- *    - 框線顏色（白灰黑＋一般色庫最近新增的 1 格＋「＋」）
+ *    - 儲存格背景（白、淡黃、米黃、粉紅、水藍 + 自訂選色器，橄欖綠選取環）
+ *    - 框線顏色（墨黑、深灰、中灰、淺灰、橄欖綠 + 自訂選色器，橄欖綠選取環）
  *    - 線條粗細（步進器）
  * 3. 底部全寬膠囊按鈕：
  *    - 新增模式：新增表格
@@ -44,36 +44,13 @@ import type { InlineSpan, TableBlock, TablePreset } from '../model/types';
 // ── 選格與彈窗狀態的 store ──────────────────────────────────
 
 export type TableCell = { blockId: string; r: number; c: number };
-/** 選了整欄或整列（從欄、列的「更多」點的）。 */
-export type TableLine = { blockId: string; kind: 'col' | 'row'; index: number };
-/**
- * 正在打字的那一格。格子是非受控的 contentEditable，打到一半的字還沒寫回文件，
- * 所以膠囊要改樣式時先跟它要現在的字（read），改完交還給它（write）——
- * 它負責換掉畫面、把選取放回原處、再寫回文件。
- */
-export type LiveCell = TableCell & {
-  read: () => InlineSpan[];
-  write: (spans: InlineSpan[]) => void;
-  /** 下拉選單選完會把焦點留在按鈕上，叫它把焦點與選取拿回格子。 */
-  refocus: () => void;
-};
-
-/**
- * 焦點移到這些地方時，格子還在打字：膠囊、它的選單與選色器、編輯器的面板。
- * 字先存起來，但不收游標，回來時選的字還在。
- */
-export const CELL_TOOLS = '[data-capsule], [data-text-popover], [data-ui]';
 type TableUi = {
   cell: TableCell | null;
   panel: boolean;
   insertAt: number | null;
-  line: TableLine | null;
-  live: LiveCell | null;
-  /** 打字中的格子裡選起來的字（第幾個字到第幾個字）。只有游標、沒選字是 null。 */
-  range: { start: number; end: number } | null;
 };
 
-let state: TableUi = { cell: null, panel: false, insertAt: null, line: null, live: null, range: null };
+let state: TableUi = { cell: null, panel: false, insertAt: null };
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 const subscribe = (l: () => void) => {
@@ -81,36 +58,13 @@ const subscribe = (l: () => void) => {
   return () => listeners.delete(l);
 };
 
-/** 不在畫面裡讀（事件、計時器）用的目前狀態。 */
-export const tableUiNow = (): TableUi => state;
-
 export function useTableSelection(): TableUi {
   return useSyncExternalStore(subscribe, () => state);
 }
 
 export function setTableCell(cell: TableCell | null) {
   if (state.cell === cell) return;
-  // 換格子就不是整欄整列了
-  state = { ...state, cell, line: cell ? null : state.line };
-  emit();
-}
-
-export function setTableLine(line: TableLine | null) {
-  if (state.line === line) return;
-  state = { ...state, line };
-  emit();
-}
-
-export function setLiveCell(live: LiveCell | null) {
-  if (state.live === live) return;
-  state = { ...state, live, range: live ? state.range : null };
-  emit();
-}
-
-export function setCellRange(range: { start: number; end: number } | null) {
-  const same = range && state.range ? range.start === state.range.start && range.end === state.range.end : range === state.range;
-  if (same) return;
-  state = { ...state, range };
+  state = { ...state, cell };
   emit();
 }
 
@@ -128,16 +82,21 @@ export function openTableInsert(index: number | null) {
 
 // ── 色票規格 ────────────────────────────────────────────────
 
-/** 儲存格背景：固定只有白，其他顏色走淡色庫（跟頁面背景共用）。 */
-const CELL_FIXED: FixedColor[] = [{ label: '白', value: '#FFFFFF' }];
-
-/** 框線：固定白灰黑，後面露一格一般色庫（最近新增的那一色）。 */
-const BORDER_FIXED: FixedColor[] = [
-  { label: '白', value: '#FFFFFF' },
-  { label: '灰', value: '#6A6A6A' },
-  { label: '黑', value: '#1A1A1A' },
+const CELL_SWATCHES: { label: string; color: string }[] = [
+  { label: '白', color: '#FFFFFF' },
+  { label: '淡黃', color: '#F4FBA2' },
+  { label: '米黃', color: '#FDF3D1' },
+  { label: '粉紅', color: '#F8BBD0' },
+  { label: '水藍', color: '#80DEEA' },
 ];
-const DEFAULT_BORDER = '#1A1A1A';
+
+const BORDER_SWATCHES: { label: string; color: string }[] = [
+  { label: '墨黑', color: '#1A1917' },
+  { label: '深灰', color: '#4A4947' },
+  { label: '中灰', color: '#787672' },
+  { label: '淺灰', color: '#CCCCCC' },
+  { label: '橄欖綠', color: '#4D581A' },
+];
 
 const MAX_BORDER = 6;
 const GRID_COLS = 9;
@@ -228,9 +187,12 @@ function LeftCardModal({
   // 樣式狀態
   const [preset, setPreset] = useState<TablePreset>(editingBlock?.preset ?? 'header');
   const [cellBg, setCellBgState] = useState<string | null>(null);
-  const [borderColor, setBorderColor] = useState<string>(editingBlock?.borderColor ?? DEFAULT_BORDER);
+  const [borderColor, setBorderColor] = useState<string>(editingBlock?.borderColor ?? '#1A1917');
   const [borderWidth, setBorderWidth] = useState<number>(editingBlock?.borderWidth ?? TABLE_BORDER);
 
+  const pickBgRef = useRef<HTMLButtonElement>(null);
+  const pickBorderRef = useRef<HTMLButtonElement>(null);
+  const [picking, setPicking] = useState<'bg' | 'border' | null>(null);
 
   // 同步編輯中表格的最新值
   useEffect(() => {
@@ -238,7 +200,7 @@ function LeftCardModal({
       setRows(editingBlock.rows);
       setCols(editingBlock.cols);
       setPreset(editingBlock.preset ?? 'plain');
-      setBorderColor(editingBlock.borderColor ?? DEFAULT_BORDER);
+      setBorderColor(editingBlock.borderColor ?? '#1A1917');
       setBorderWidth(editingBlock.borderWidth ?? TABLE_BORDER);
     }
   }, [editingBlock?.id, editingBlock?.rows, editingBlock?.cols, editingBlock?.preset, editingBlock?.borderColor, editingBlock?.borderWidth]);
@@ -276,13 +238,7 @@ function LeftCardModal({
 
   // 當前選取格子的底色
   const cell = ui.cell && editingBlock && ui.cell.blockId === editingBlock.id ? ui.cell : null;
-  // 沒選單一格時改的是整張表：各格底色有兩種以上就是混色（沒設的格子算白）
-  const cellColors: string[] =
-    editingBlock && !cell
-      ? [...new Set(Array.from({ length: editingBlock.rows * editingBlock.cols }, (_, i) =>
-          normalizeColor(editingBlock.cellBg?.[`${Math.floor(i / editingBlock.cols)},${i % editingBlock.cols}`] ?? '#FFFFFF'),
-        ))]
-      : [normalizeColor((editingBlock && cell ? editingBlock.cellBg?.[`${cell.r},${cell.c}`] : cellBg) ?? '#FFFFFF')];
+  const currentCellColor = editingBlock && cell ? editingBlock.cellBg?.[`${cell.r},${cell.c}`] ?? null : cellBg;
 
   const handleCellBg = (color: string | null) => {
     setCellBgState(color);
@@ -350,7 +306,7 @@ function LeftCardModal({
   };
 
   // 驗證色碼
-  const colorFilter = (v: string | null) => (v && SAFE_COLOR.test(v) ? v : null);
+  const colorFilter = (v: string) => (SAFE_COLOR.test(v) ? v : null);
 
   const activeR = hoverGrid ? hoverGrid.r : rows;
   const activeC = hoverGrid ? hoverGrid.c : cols;
@@ -398,7 +354,7 @@ function LeftCardModal({
               onClick={() => handlePresetSelect('plain')}
               title="簡約白底"
             >
-              <PresetImg src={presetPlain} alt="" />
+              <PresetImg src={presetBanded} alt="" />
             </PresetTile>
           </PresetGrid>
           </Box>
@@ -467,48 +423,94 @@ function LeftCardModal({
 
         {/* 儲存格背景 */}
         <Section>
-          {/* 色票直接展開，沒有開啟用的按鈕，目前色放在標題旁 */}
-          <SectionLabel>
-            儲存格背景
-            <CurrentDot style={{ background: dotBackground(cellColors) }} aria-hidden="true" />
-          </SectionLabel>
+          <SectionLabel>儲存格背景</SectionLabel>
           <Box>
-            <ColorPalette
-              group="light"
-              layout="one"
-              stretch
-              fixed={CELL_FIXED}
-              current={cellColors[0]}
-              mixed={cellColors.length > 1}
-              label="儲存格背景"
-              onPick={(c) => {
-                const val = colorFilter(c);
-                if (val) handleCellBg(val);
-              }}
-            />
+          <SwatchPillRow>
+            {CELL_SWATCHES.map((s) => {
+              const isSelected =
+                currentCellColor === s.color || (!currentCellColor && s.color === '#FFFFFF');
+              return (
+                <ColorSwatch
+                  key={s.label}
+                  type="button"
+                  title={s.label}
+                  style={{ background: s.color }}
+                  $on={isSelected}
+                  onClick={() => handleCellBg(s.color)}
+                />
+              );
+            })}
+            <CustomPickerBtn
+              type="button"
+              title="自訂儲存格背景"
+              $on={!!currentCellColor && !CELL_SWATCHES.some((s) => s.color === currentCellColor)}
+              style={
+                currentCellColor && !CELL_SWATCHES.some((s) => s.color === currentCellColor)
+                  ? { background: currentCellColor }
+                  : undefined
+              }
+              ref={pickBgRef}
+              onClick={() => setPicking((v) => (v === 'bg' ? null : 'bg'))}
+            >
+              <Icon name="plus" size={16} />
+            </CustomPickerBtn>
+            {picking === 'bg' && (
+              <ColorPicker
+                anchor={pickBgRef.current}
+                value={currentCellColor ?? '#ffffff'}
+                onChange={(hex) => {
+                  const val = colorFilter(hex);
+                  if (val) handleCellBg(val);
+                }}
+                onClose={() => setPicking(null)}
+                label="自訂儲存格背景"
+              />
+            )}
+          </SwatchPillRow>
           </Box>
         </Section>
 
         {/* 框線顏色 */}
         <Section>
-          <SectionLabel>
-            框線顏色
-            <CurrentDot style={{ background: dotBackground([borderColor]) }} aria-hidden="true" />
-          </SectionLabel>
+          <SectionLabel>框線顏色</SectionLabel>
           <Box>
-            <ColorPalette
-              group="normal"
-              layout="one"
-              slots={1}
-              stretch
-              fixed={BORDER_FIXED}
-              current={borderColor}
-              label="框線顏色"
-              onPick={(c) => {
-                const val = colorFilter(c);
-                if (val) handleBorderColor(val);
-              }}
-            />
+          <SwatchPillRow>
+            {BORDER_SWATCHES.map((s) => {
+              const isSelected = borderColor === s.color;
+              return (
+                <ColorSwatch
+                  key={s.label}
+                  type="button"
+                  title={s.label}
+                  style={{ background: s.color }}
+                  $on={isSelected}
+                  onClick={() => handleBorderColor(s.color)}
+                />
+              );
+            })}
+            <CustomPickerBtn
+              type="button"
+              title="自訂框線顏色"
+              $on={!BORDER_SWATCHES.some((s) => s.color === borderColor)}
+              style={!BORDER_SWATCHES.some((s) => s.color === borderColor) ? { background: borderColor } : undefined}
+              ref={pickBorderRef}
+              onClick={() => setPicking((v) => (v === 'border' ? null : 'border'))}
+            >
+              <Icon name="plus" size={16} />
+            </CustomPickerBtn>
+            {picking === 'border' && (
+              <ColorPicker
+                anchor={pickBorderRef.current}
+                value={borderColor}
+                onChange={(hex) => {
+                  const val = colorFilter(hex);
+                  if (val) handleBorderColor(val);
+                }}
+                onClose={() => setPicking(null)}
+                label="自訂框線顏色"
+              />
+            )}
+          </SwatchPillRow>
           </Box>
         </Section>
 
@@ -694,15 +696,20 @@ const UnitInput = styled.input`
   &::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 `;
 
-/** 標題旁的目前色。框跟膠囊上的顏色圓點同一款 */
-const CurrentDot = styled.span`
-  display: inline-block;
-  inline-size: 14px;
-  block-size: 14px;
-  margin-inline-start: 6px;
-  vertical-align: -2px;
-  border-radius: 999px;
-  border: 1px solid ${(p) => p.theme.border.default};
+/** 一排六格色票平均撐滿灰底卡 */
+const SwatchPillRow = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px;
+`;
+
+const ColorSwatch = styled.button<{ $on: boolean }>`
+  ${swatchCss}
+`;
+
+const CustomPickerBtn = styled(ColorSwatch)`
+  ${customSwatchCss}
 `;
 
 /**

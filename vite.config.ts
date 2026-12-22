@@ -63,5 +63,8 @@ function siteTitle(): Plugin {
 export default defineConfig({
   // 架在子路徑時（例如 GitHub Pages 的 /textbook-editor/）由 BASE 指定；本機開發一律是根目錄
   base: process.env.BASE ?? '/',
+  server: {
+    port: 5174,
+  },
   plugins: [react(), siteTitle()],
 })

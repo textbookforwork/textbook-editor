@@ -20,11 +20,6 @@ export type ResizeMode =
   | 'aspect'
   /** 只能改 inline 軸：橫向的卡片拉寬只是多顯示幾個字，沒有拉高的情境 */
   | 'inline'
-  /**
-   * 圖片：四角等比縮放；左右長條只改寬、上下長條只改高，圖整張跟著拉寬、壓扁（不裁）。
-   * 存成「佔欄寬的比例」加「框的寬高比」，不存高度（見 ImageBlock.boxRatio）
-   */
-  | 'stretch'
   /** 兩軸獨立；拖角落等比 */
   | 'free'
   /**
@@ -35,8 +30,9 @@ export type ResizeMode =
 
 export function resizeModeOf(block: Block): ResizeMode | null {
   switch (block.type) {
+    // 圖片：拖邊只改那一邊的長度（圖在框裡裁成填滿），拖四角才是等比縮放
     case 'image':
-      return 'stretch';
+      return 'free';
     case 'video':
       return 'aspect';
     case 'audio':
@@ -66,18 +62,13 @@ type Props = {
   /** 這一欄的 inline 尺寸，百分比以它為分母。 */
   columnInline: number;
   vertical: boolean;
-  /** 沒帶 widthPct 的話，比例維持原樣（直排的標籤拉左右只改 blockSize）。
-   *  boxRatio：stretch 模式拉了長條才有；null＝拉回圖本身的比例（清掉）。 */
-  onResize: (next: { widthPct?: number; blockSize?: number; boxRatio?: number | null }) => void;
-  /** stretch 模式：圖本身（裁切後）的比例。拉到接近它會吸回去，方便拉回不變形 */
-  naturalRatio?: number;
-  /** stretch 模式：框在 block 軸上最多多長（一整頁）。拉過頭會被等比縮回來，所以先擋住 */
-  maxBlockSize?: number;
+  /** 沒帶 widthPct 的話，比例維持原樣（直排的標籤拉左右只改 blockSize）。 */
+  onResize: (next: { widthPct?: number; blockSize?: number }) => void;
   /** 不畫的邊：多欄時跟隔壁欄交界的那一邊已經有「調整欄寬」的把手，兩顆疊在一起分不清 */
   omit?: Handle[];
 };
 
-export function ResizeHandles({ mode: given, box, columnInline, vertical, onResize, omit, naturalRatio, maxBlockSize }: Props) {
+export function ResizeHandles({ mode: given, box, columnInline, vertical, onResize, omit }: Props) {
   // 橫排時「寬」就是 inline 軸，照 inline 模式走；只有直排要另外處理
   const mode: ResizeMode = given === 'width' && !vertical ? 'inline' : given;
   const frameRef = useRef<HTMLDivElement>(null);
@@ -113,10 +104,6 @@ export function ResizeHandles({ mode: given, box, columnInline, vertical, onResi
     const move = (ev: PointerEvent) => {
       const dx = (ev.clientX - x0) / scale;
       const dy = (ev.clientY - y0) / scale;
-      if (mode === 'stretch') {
-        onResize(stretchResize(hd, dx, dy));
-        return;
-      }
       let w = width;
       let h = height;
       if (hd.includes('e')) w = width + dx;
@@ -167,50 +154,6 @@ export function ResizeHandles({ mode: given, box, columnInline, vertical, onResi
           : { widthPct: pct }
       );
     };
-
-    /**
-     * 圖片的拉伸：用實體方向判斷（直排也一樣，左右長條改的就是畫面上的寬）。
-     * 四角等比，比例吸附在常用欄寬上；長條只動自己那一軸，另一軸原封不動。
-     */
-    const stretchResize = (h: Handle, dx: number, dy: number) => {
-      const corner = CORNERS.includes(h);
-      let w = width;
-      let ht = height;
-      if (h.includes('e')) w = width + dx;
-      if (h.includes('w')) w = width - dx;
-      if (h.includes('s')) ht = height + dy;
-      if (h.includes('n')) ht = height - dy;
-      const maxBlock = maxBlockSize ?? Infinity;
-      const toPct = (inline: number) => Math.max(10, Math.min(100, (inline / columnInline) * 100));
-      const inline0 = vertical ? height : width;
-      const block0 = vertical ? width : height;
-
-      if (corner) {
-        // 以寬的變化為準，等比；吸附在常用欄寬，再照吸附後的大小回推，框的比例不變
-        const f = Math.max(0.05, w / width);
-        const pct = snapPct(toPct(inline0 * f));
-        let inline = (pct / 100) * columnInline;
-        const block = block0 * (inline / inline0);
-        // 一頁裝不下就整個等比縮回來
-        if (block > maxBlock) inline *= maxBlock / block;
-        return { widthPct: (inline / columnInline) * 100 };
-      }
-
-      // 長條：只動被拉的那一軸。改到 inline 軸的才更新佔欄寬的比例
-      const horizontalEdge = h === 'e' || h === 'w';
-      const changesInline = horizontalEdge !== vertical;
-      let inline = inline0;
-      let block = block0;
-      if (changesInline) inline = (toPct(vertical ? ht : w) / 100) * columnInline;
-      else block = Math.max(24, Math.min(maxBlock, vertical ? w : ht));
-      const pw = vertical ? block : inline;
-      const ph = vertical ? inline : block;
-      const ratio = pw / ph;
-      // 拉到跟圖本身的比例差不到 3% 就吸回去：清掉，回到不變形
-      const back = !!naturalRatio && Math.abs(ratio / naturalRatio - 1) < 0.03;
-      return { widthPct: (inline / columnInline) * 100, boxRatio: back ? null : ratio };
-    };
-
     const up = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
@@ -282,9 +225,8 @@ const pos = (h: Handle) => {
 /**
  * 白底、細灰框、淡陰影的圓點與膠囊；藍色只留給外框那條線。
  * 外框本身的直角不動。看起來小、點起來大：::after 往外多抓 8px，平板上也按得到。
- * 背景圖的調整模式也用這一顆（PageBackgroundAdjuster），兩邊才長得一樣。
  */
-export const Grip = styled.div<{ $h: Handle }>`
+const Grip = styled.div<{ $h: Handle }>`
   position: absolute;
   pointer-events: auto;
   touch-action: none;

@@ -268,13 +268,6 @@ export type ImageBlock = BlockBase & {
    * 顯示用的比例由 imageRatio() 算：原圖比例 × 裁切寬 ÷ 裁切高。
    */
   crop?: { x: number; y: number; w: number; h: number };
-  /**
-   * 拖左右、上下的長條把圖拉寬、壓扁之後，框的寬高比（實體的寬÷高）。沒設＝照圖本身（裁切後）的比例。
-   * 圖整張拉伸塞進框裡，不裁——縮放與裁切是兩件事，裁切只在裁切模式裡做。
-   * 存比例不存高度：移到別欄、頁高不夠時才能整張等比縮放，不會因為寬變了高沒變而被切掉。
-   * 舊存檔用 blockSize 存框高（圖在框裡裁成填滿），讀進來時轉成等效的 crop（見 legacyImageBoxToCrop）。
-   */
-  boxRatio?: number;
   longDescription?: string;
   /**
    * 用 AI 生成的圖：這裡存老師打的描述。有這個欄位（即使是空字串）
@@ -395,23 +388,6 @@ export type TableBlock = BlockBase & {
   cellBg?: Record<string, string>;
   /** 快速樣式。決定表頭、斑馬紋這類整體的底色規則，單格的 cellBg 蓋在它上面。 */
   preset?: TablePreset;
-  /**
-   * 單格的字：行內樣式與字級、行距、對齊，鍵同 cellBg（"列,欄"）。只存老師設過的格子。
-   * 字的內容仍以 cells 為準（純文字），這裡的 spans 是同一段字加上樣式。
-   */
-  cellText?: Record<string, TableCellText>;
-};
-
-/** 一格的字（2026-12-18）。跟段落一樣：選字改樣式，字級、行距、對齊套整格。 */
-export type TableCellText = {
-  /** 帶行內樣式的字（粗體、底線、顏色、字體、注音…）。沒有就照 cells 的純文字畫。 */
-  spans?: InlineSpan[];
-  /** 字級，頁座標 px。沒設＝補充文字的字級（16，跟整本檔位縮放）。 */
-  fontSize?: number;
-  /** 行距倍數。沒設＝補充文字的行距。 */
-  lineHeight?: number;
-  /** 對齊。沒設＝靠左。 */
-  align?: 'start' | 'center' | 'end' | 'justify';
 };
 
 /** 表格的快速樣式。只有四種，老師要的多半是「看起來像一張表」，不是設計工具。 */
@@ -509,25 +485,10 @@ export type BlockType = Block['type'];
  * 沒有東西可以掛。所以前面加了內容、這一列被推到下一頁時，背景跟著走。
  */
 export type PageBackground = {
-  /** 設計系統的語意色名，或直接的 CSS 色值。有背景圖時，圖片沒蓋到的地方顯示這個顏色。 */
+  /** 設計系統的語意色名，或直接的 CSS 色值。 */
   color?: string;
-  /** 背景圖。沒有 fit 就鋪滿整頁、置中裁切。 */
+  /** 背景圖。鋪滿整頁，置中裁切。 */
   assetId?: string;
-  /** 背景圖的寬高比，上傳時讀進來（同圖片元件）。調整位置與大小要用它換算。 */
-  aspectRatio?: number;
-  /**
-   * 老師調過的位置與大小。超出頁面的部分照樣隱藏，原圖不裁。
-   * 存相對值：流式排版的頁面大小跟著螢幕變，存像素換一台螢幕就跑掉。
-   */
-  fit?: PageBackgroundFit;
-};
-
-export type PageBackgroundFit = {
-  /** 相對於「剛好鋪滿這一頁」的倍率，1 就是鋪滿，小於 1 會露出底色。 */
-  scale: number;
-  /** 圖片中心點在頁面上的位置，0–1（頁寬、頁高的比例）。 */
-  x: number;
-  y: number;
 };
 
 export type Column = {

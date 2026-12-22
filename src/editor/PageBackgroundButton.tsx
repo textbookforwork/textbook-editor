@@ -1,50 +1,41 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ColorPalette, type FixedColor } from './ColorPalette';
+import { customSwatchCss, swatchCss, swatchRowCss } from './swatch';
 import styled, { css } from 'styled-components';
 import { Icon } from '../components/Icon';
 import { pickFile, putImage, urlOf } from './assets';
-import { useEditorCtx } from './EditorContext';
+import { ColorPicker } from './ColorPicker';
 import type { PageBackground } from '../model/types';
 
 /**
  * 當頁背景。按鈕貼在頁面左上角的頁外，點開是一排色票與「上傳圖片」。
- * 顏色與圖片可以並存：圖片沒蓋到的地方（縮小或移開之後）露出顏色。「清除」兩者一起清，回到白色。
- * 上傳或更換圖片一律先鋪滿整頁，要調整再按「調整圖片」進頁面上的調整模式。
  *
- * 固定色只有白（＝沒設背景），其他顏色走淡色庫，跟儲存格背景共用（見 ColorPalette）。
- * 背景用來襯托課文，所以這一組叫淡色。
+ * 色票只給淡色：背景是給課文襯的，不是給它搶的。白底為主，
+ * 品牌色只拿它的淡色版。深色背景會讓黑字看不清，所以不列。
  */
-const PAGE_FIXED: FixedColor[] = [{ label: '白', value: null, display: '#FFFFFF' }];
+const SWATCHES: { label: string; color: string | null }[] = [
+  { label: '白', color: null },
+  { label: '灰', color: '#F5F5F5' },
+  { label: '米', color: '#FBF7EE' },
+  { label: '萊姆', color: '#F9FFCF' },
+  { label: '琥珀', color: '#FDF3D1' },
+  { label: '橘', color: '#FFE7DA' },
+  { label: '森林', color: '#D9F3E8' },
+  { label: '天藍', color: '#D6F5FB' },
+  { label: '紫', color: '#E6E2F8' },
+];
 
 type Props = {
   value: PageBackground | undefined;
   /** 這一頁是接續上一段開始的，背景掛不上去（它屬於上一頁的那一列）。 */
   disabled?: boolean;
   onChange: (next: PageBackground | null) => void;
-  /** 進入頁面上的調整模式（移動、縮放背景圖）。 */
-  onAdjust: () => void;
 };
 
-export function PageBackgroundButton({ value, disabled, onChange, onAdjust }: Props) {
+export function PageBackgroundButton({ value, disabled, onChange }: Props) {
   const [open, setOpen] = useState(false);
   const btnRef = useRef<HTMLButtonElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
-  const ed = useEditorCtx();
-
-  // 跟浮動膠囊、插入面板同一時間只開一個：打開時放掉選取、收掉插入面板；
-  // 之後又選了元件或字（例如用鍵盤），這個彈窗就收起來
-  const toggle = () => {
-    if (!open) {
-      ed?.deselect();
-      ed?.openInsert(null);
-    }
-    setOpen(!open);
-  };
-  const busy = !!ed?.selectedBlockId || !!ed?.inlineSelection || (ed?.insertAt ?? null) !== null;
-  useEffect(() => {
-    if (busy) setOpen(false);
-  }, [busy]);
 
   useEffect(() => {
     if (!open) return;
@@ -70,22 +61,14 @@ export function PageBackgroundButton({ value, disabled, onChange, onAdjust }: Pr
   }, [open]);
 
   const has = !!(value?.color || value?.assetId);
-  const hasImage = !!value?.assetId;
+  // 不在色票裡的顏色＝老師用選色器挑的，顯示在最後那一格上
+  const custom = value?.color && !SWATCHES.some((s) => s.color === value.color) ? value.color : null;
+  const customRef = useRef<HTMLButtonElement>(null);
+  const [picking, setPicking] = useState(false);
+  useEffect(() => {
+    if (!open) setPicking(false);
+  }, [open]);
 
-  // 換顏色不動圖片；選白＝拿掉顏色，圖片還在
-  const pickColor = (c: string | null) => {
-    const { color: _old, ...rest } = value ?? {};
-    const next: PageBackground = c ? { ...rest, color: c } : rest;
-    onChange(next.color || next.assetId ? next : null);
-  };
-
-  // 新圖一律鋪滿：比例跟舊圖多半不同，沿用舊的位置大小對不上
-  const upload = async () => {
-    const file = await pickFile('image/*');
-    if (!file) return;
-    const { assetId, aspectRatio } = await putImage(file);
-    onChange({ ...(value?.color ? { color: value.color } : {}), assetId, aspectRatio });
-  };
   return (
     <>
       <Btn
@@ -95,7 +78,7 @@ export function PageBackgroundButton({ value, disabled, onChange, onAdjust }: Pr
         disabled={disabled}
         $open={open}
         $has={has}
-        onClick={toggle}
+        onClick={() => setOpen((v) => !v)}
         title={disabled ? '這一頁接續上一段，背景跟著上一頁' : '當頁背景'}
         aria-label="當頁背景"
       >
@@ -113,15 +96,39 @@ export function PageBackgroundButton({ value, disabled, onChange, onAdjust }: Pr
         pos &&
         createPortal(
           <Pop data-bg-popover data-ui style={pos} role="dialog" aria-label="當頁背景">
-            <ColorPalette
-              group="light"
-              layout="one"
-              fixed={PAGE_FIXED}
-              current={value?.color ?? null}
-              label="當頁背景"
-              onPick={pickColor}
-            />
-            {/* 成對時主要按鈕在右：清除在左、上傳圖片在右。有圖時主要動作是下面整列的「調整圖片」 */}
+            <Row>
+              {SWATCHES.map((s) => (
+                <Swatch
+                  key={s.label}
+                  type="button"
+                  title={s.label}
+                  $on={(value?.color ?? null) === s.color && !value?.assetId}
+                  style={{ background: s.color ?? '#fff' }}
+                  onClick={() => onChange(s.color ? { color: s.color } : null)}
+                />
+              ))}
+              {/* 最後一格開選色器（跟文字面板同一套）。選過的自訂色就留在這一格上 */}
+              <Custom
+                type="button"
+                title="自訂顏色"
+                $on={!!custom && !value?.assetId}
+                style={custom ? { background: custom } : undefined}
+                ref={customRef}
+                onClick={() => setPicking((v) => !v)}
+              >
+                {!custom && <Icon name="plus" size={16} />}
+              </Custom>
+              {picking && (
+                <ColorPicker
+                  anchor={customRef.current}
+                  value={custom ?? '#ffffff'}
+                  onChange={(color) => onChange({ color })}
+                  onClose={() => setPicking(false)}
+                  hostAttrs={{ 'data-bg-popover': '' }}
+                />
+              )}
+            </Row>
+            {/* 成對時主要按鈕在右：清除在左、上傳圖片在右 */}
             <Actions>
               {has && (
                 <Act type="button" onClick={() => onChange(null)}>
@@ -129,31 +136,19 @@ export function PageBackgroundButton({ value, disabled, onChange, onAdjust }: Pr
                   <Icon name="x" size={16} />
                 </Act>
               )}
-              {hasImage ? (
-                <Act type="button" onClick={upload}>
-                  更換圖片
-                  <Icon name="upload" size={16} />
-                </Act>
-              ) : (
-                <UploadAct type="button" onClick={upload}>
-                  上傳圖片
-                  <Icon name="upload" size={16} />
-                </UploadAct>
-              )}
+              <UploadAct
+                type="button"
+                onClick={async () => {
+                  const file = await pickFile('image/*');
+                  if (!file) return;
+                  const { assetId } = await putImage(file);
+                  onChange({ ...(value?.color ? { color: value.color } : {}), assetId });
+                }}
+              >
+                上傳圖片
+                <Icon name="upload" size={16} />
+              </UploadAct>
             </Actions>
-            {hasImage && (
-              <Actions>
-                <UploadAct
-                  type="button"
-                  onClick={() => {
-                    setOpen(false);
-                    onAdjust();
-                  }}
-                >
-                  調整圖片
-                </UploadAct>
-              </Actions>
-            )}
           </Pop>,
           document.body
         )}
@@ -226,6 +221,18 @@ const Pop = styled.div`
   /* 跟其他選單（Dropdown、文字工具的彈窗）同一款：白底圓角、用選單共用的浮層陰影（細線＋兩層陰影） */
   box-shadow: ${(p) => p.theme.shadow.popover};
   writing-mode: horizontal-tb;
+`;
+
+const Row = styled.div`
+  ${swatchRowCss}
+`;
+
+const Swatch = styled.button<{ $on: boolean }>`
+  ${swatchCss}
+`;
+
+const Custom = styled(Swatch)`
+  ${customSwatchCss}
 `;
 
 /**

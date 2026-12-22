@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { BOX_TEXT_FIXED, ColorPalette, dotBackground, type FixedColor } from './ColorPalette';
+import { customSwatchCss, swatchCss, swatchRowCss } from './swatch';
 import styled from 'styled-components';
 import { Dropdown } from './Dropdown';
+import { ColorPicker } from './ColorPicker';
 import { Icon } from '../components/Icon';
 import { useEditorCtx } from './EditorContext';
 import { DEFAULT_TAIL, SHAPE_STROKE_WIDTH, isDarkColor } from '../components/blocks/ShapeBlockView';
@@ -15,19 +16,15 @@ import type { LineBlock, LineCap, ShapeBlock, ShapeKind } from '../model/types';
  * 直接內嵌在浮動膠囊中，不再使用左側抽屜，保持簡潔直覺（Keep it simple）。
  */
 
-/** 圖形填色與外框的固定色：無、白、灰、黑。其他顏色走一般色庫（見 ColorPalette）。 */
-const SHAPE_FIXED: FixedColor[] = [
-  { label: '無', value: 'transparent' },
-  { label: '白', value: '#FFFFFF' },
-  { label: '灰', value: '#6A6A6A' },
-  { label: '黑', value: '#1A1A1A' },
+const SWATCHES: { label: string; color: string }[] = [
+  { label: '白', color: '#FFFFFF' },
+  { label: '墨', color: '#1A1917' },
+  { label: '橘', color: '#FF854A' },
+  { label: '藍', color: '#1A66C2' },
 ];
-/** 線段：沒有「無」，白灰黑。 */
-const INK_FIXED: FixedColor[] = SHAPE_FIXED.slice(1);
 
-/** 沒設時畫面上的顏色，跟 ShapeBlockView 的預設同一組 token（白底、主要文字色）。 */
 const DEFAULT_FILL = '#FFFFFF';
-const DEFAULT_STROKE = '#1A1A1A';
+const DEFAULT_STROKE = '#1A1917';
 const CAPS: LineCap[] = ['none', 'arrow', 'arrowFilled', 'dot'];
 /** 膠囊上只畫端點的樣子，不寫「起點：無」這種字；完整名稱在選單裡與滑過的提示 */
 const START_GLYPH: Record<LineCap, string> = { none: '—', arrow: '←', arrowFilled: '◀', dot: '●' };
@@ -95,18 +92,15 @@ export function ShapeTools({ block, blockId }: ShapeProps) {
         aria-label="填色"
       >
         填色
-        <ColorCircle style={{ background: dotBackground([fill]) }} />
+        <ColorCircle style={{ background: fill }} />
       </ToolBtn>
       {openPopover === 'fill' && (
         <Popover anchor={fillRef.current} label="填色" onClose={() => setOpenPopover(null)}>
-          <ColorPalette
-            group="normal"
-            layout="two"
-            fixed={SHAPE_FIXED}
-            current={fill}
+          <ColorPickerMenu
+            value={fill}
             label="填色"
-            onPick={(c) => patch({ fill: c ?? undefined })}
-            onDone={() => setOpenPopover(null)}
+            onChange={(c) => patch({ fill: c })}
+            onClose={() => setOpenPopover(null)}
           />
         </Popover>
       )}
@@ -120,18 +114,15 @@ export function ShapeTools({ block, blockId }: ShapeProps) {
         aria-label="邊框顏色"
       >
         邊框
-        <ColorCircle style={{ background: dotBackground([stroke]) }} />
+        <ColorCircle style={{ background: stroke }} />
       </ToolBtn>
       {openPopover === 'stroke' && (
         <Popover anchor={strokeRef.current} label="邊框顏色" onClose={() => setOpenPopover(null)}>
-          <ColorPalette
-            group="normal"
-            layout="two"
-            fixed={SHAPE_FIXED}
-            current={stroke}
+          <ColorPickerMenu
+            value={stroke}
             label="邊框顏色"
-            onPick={(c) => patch({ stroke: c ?? undefined })}
-            onDone={() => setOpenPopover(null)}
+            onChange={(c) => patch({ stroke: c })}
+            onClose={() => setOpenPopover(null)}
           />
         </Popover>
       )}
@@ -226,14 +217,11 @@ export function LineTools({ block, blockId }: LineProps) {
       </ToolBtn>
       {openPopover === 'stroke' && (
         <Popover anchor={strokeRef.current} label="線條顏色" onClose={() => setOpenPopover(null)}>
-          <ColorPalette
-            group="normal"
-            layout="two"
-            fixed={INK_FIXED}
-            current={stroke}
+          <ColorPickerMenu
+            value={stroke}
             label="線條顏色"
-            onPick={(c) => patch({ stroke: c ?? undefined })}
-            onDone={() => setOpenPopover(null)}
+            onChange={(c) => patch({ stroke: c })}
+            onClose={() => setOpenPopover(null)}
           />
         </Popover>
       )}
@@ -371,6 +359,62 @@ function Popover({
   );
 }
 
+/** 一排色票加選色器 */
+function ColorPickerMenu({
+  value,
+  label,
+  onChange,
+  onClose,
+}: {
+  value: string;
+  label: string;
+  onChange: (color: string) => void;
+  onClose: () => void;
+}) {
+  const customRef = useRef<HTMLButtonElement>(null);
+  const [picking, setPicking] = useState(false);
+  const current = value.toUpperCase();
+  const custom = SWATCHES.some((s) => s.color === current) ? null : value;
+
+  return (
+    <SwatchRow>
+      {SWATCHES.map((s) => (
+        <Swatch
+          key={s.label}
+          type="button"
+          title={s.label}
+          $on={current === s.color}
+          style={{ background: s.color }}
+          onClick={() => {
+            onChange(s.color);
+            onClose();
+          }}
+        />
+      ))}
+      <Custom
+        type="button"
+        title="自訂顏色"
+        $on={!!custom}
+        style={custom ? { background: custom } : undefined}
+        ref={customRef}
+        onClick={() => setPicking((v) => !v)}
+      >
+        {!custom && <Icon name="plus" size={16} />}
+      </Custom>
+      {picking && (
+        <ColorPicker
+          anchor={customRef.current}
+          value={custom || '#ffffff'}
+          onChange={(hex) => onChange(hex.toUpperCase())}
+          onClose={() => setPicking(false)}
+          label={`自訂${label}`}
+          hostAttrs={{ 'data-shape-popover': '' }}
+        />
+      )}
+    </SwatchRow>
+  );
+}
+
 /** 沒設字色時畫面上的字色，跟 ShapeBlockView 的判斷同一條：深色填色且不到半透明才是白字。 */
 function autoTextColor(block: ShapeBlock): string {
   return isDarkColor(block.fill) && (block.opacity ?? 1) >= 0.5 ? '#FFFFFF' : DEFAULT_STROKE;
@@ -438,16 +482,12 @@ function TextStyleMenu({ block, onPatch }: { block: ShapeBlock; onPatch: (p: Par
       </Stepper>
 
       <StyleLabel>顏色</StyleLabel>
-      {/* 一排六格：白、黑＋最近新增的 3 色＋「＋」，不長第二排（跟表格的字同一組）。
-          沒設過時圈住目前看到的那個顏色（跟著填色自動選墨或白），老師才知道現在是哪一色 */}
-      <ColorPalette
-        group="normal"
-        layout="one"
-        short
-        fixed={BOX_TEXT_FIXED}
-        current={block.textColor ?? autoTextColor(block)}
+      {/* 沒設過時圈住目前看到的那個顏色（跟著填色自動選墨或白），老師才知道現在是哪一色 */}
+      <ColorPickerMenu
+        value={block.textColor ?? autoTextColor(block)}
         label="文字顏色"
-        onPick={(c) => onPatch({ textColor: c ?? undefined })}
+        onChange={(c) => onPatch({ textColor: c })}
+        onClose={() => {}}
       />
 
       <StyleLabel>方向</StyleLabel>
@@ -658,6 +698,18 @@ const Pop = styled.div`
   writing-mode: horizontal-tb;
   /* 跟工具列同字級 */
   font-size: ${(p) => p.theme.typography.bodySmSize};
+`;
+
+const SwatchRow = styled.div`
+  ${swatchRowCss}
+`;
+
+const Swatch = styled.button<{ $on: boolean }>`
+  ${swatchCss}
+`;
+
+const Custom = styled(Swatch)`
+  ${customSwatchCss}
 `;
 
 /** 透明度只留拉桿與數字，不放預設值按鈕：拉桿已經能一次到位，按鈕只是多一排要看的東西。 */

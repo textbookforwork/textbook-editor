@@ -28,14 +28,13 @@ import { ImportDialog } from './editor/ImportDialog';
 import { BookSettings } from './editor/BookSettings';
 import { EditStage } from './editor/EditStage';
 import { PageBackgroundButton } from './editor/PageBackgroundButton';
-import { PageBackgroundAdjuster, PageBackgroundGhost } from './editor/PageBackgroundAdjuster';
 import { seedStars } from './demo/seed';
 import { revealBlock } from './editor/reveal';
 import { withSampleMedia } from './editor/sampleMedia';
 import { contentBox } from './model/pageSize';
 import { gapBefore } from './model/spacing';
 import type { Page } from './model/paginate';
-import type { Doc, DocSettings, PageBackground } from './model/types';
+import type { Doc, DocSettings } from './model/types';
 import { ParagraphProvider } from './components/ParagraphContext';
 
 /**
@@ -104,24 +103,6 @@ export function App({ bookId, initialDoc, startReading = false, readOnly = false
   const isOriginalBook = !!bookId && findBook(bookId)?.kind === 'original';
 
   const patch = (p: Partial<DocSettings>) => dispatch({ type: 'setSettings', patch: p });
-
-  // 背景圖調整模式：哪一列（那一頁的第一列）、調整中還沒存的那一份。按「完成」才寫進文件
-  const [bgAdjust, setBgAdjust] = useState<{ rowId: string; draft: PageBackground } | null>(null);
-  const onBgDraft = useCallback(
-    (draft: PageBackground) => setBgAdjust((a) => (a ? { ...a, draft } : a)),
-    []
-  );
-  const onBgCancel = useCallback(() => setBgAdjust(null), []);
-  const onBgDone = useCallback(() => {
-    if (bgAdjust) dispatch({ type: 'setPageBackground', rowId: bgAdjust.rowId, background: bgAdjust.draft });
-    setBgAdjust(null);
-  }, [bgAdjust, dispatch]);
-  // 那一列不再是某一頁的開頭（切到閱讀、內容被改到）就收掉調整模式
-  const bgAdjustAlive =
-    !!bgAdjust && !preview && pages.some((p) => p.items[0]?.row.id === bgAdjust.rowId && !p.items[0].continuedFromPrev);
-  useEffect(() => {
-    if (bgAdjust && !bgAdjustAlive) setBgAdjust(null);
-  }, [bgAdjust, bgAdjustAlive]);
 
   // 整頁等比縮放：整頁剛好放進編輯區＝100%，再乘上使用者的倍率
   const pageSize = PAGE_SIZE[doc.settings.aspectRatio];
@@ -295,13 +276,6 @@ export function App({ bookId, initialDoc, startReading = false, readOnly = false
               const first = p.items[0];
               // 這一頁從上一段的中間開始的話，背景屬於上一頁那一列，掛不上去
               const bgRow = first && !first.continuedFromPrev ? first.row : null;
-              const adjusting = bgAdjust && bgRow && bgRow.id === bgAdjust.rowId ? bgAdjust : null;
-              const adjustProps = adjusting && {
-                value: adjusting.draft,
-                pageW: pageSize.width,
-                pageH: pageSize.height,
-                scale,
-              };
               return (
                 <PageSlot key={p.index}>
                   {i > 0 && <PageBreak startedBy={p.startedBy} onMerge={mergeOf(p, pages[i - 1])} />}
@@ -313,29 +287,14 @@ export function App({ bookId, initialDoc, startReading = false, readOnly = false
                         bgRow &&
                         dispatch({ type: 'setPageBackground', rowId: bgRow.id, background: bg })
                       }
-                      onAdjust={() =>
-                        bgRow?.pageBackground?.assetId &&
-                        setBgAdjust({ rowId: bgRow.id, draft: bgRow.pageBackground })
-                      }
                     />
-                    {adjustProps && <PageBackgroundGhost {...adjustProps} />}
                     <PageView
                       page={p}
                       settings={doc.settings}
                       scale={scale}
                       rowIndexOf={rowIndexOf}
                       rowCount={doc.rows.length}
-                      backgroundOverride={adjusting?.draft}
-                      dimContent={!!adjusting}
                     />
-                    {adjustProps && (
-                      <PageBackgroundAdjuster
-                        {...adjustProps}
-                        onDraft={onBgDraft}
-                        onDone={onBgDone}
-                        onCancel={onBgCancel}
-                      />
-                    )}
                   </PageTools>
                 </PageSlot>
               );

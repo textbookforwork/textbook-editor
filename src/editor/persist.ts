@@ -14,7 +14,6 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ensureUniqueDocIds, oneBlockPerColumn, withoutModules } from '../model/document';
-import { legacyImageBoxToCrop } from '../model/imageSize';
 import type { Doc } from '../model/types';
 import { footnotesToWordNotes } from '../model/wordNotes';
 import { withCurrentFonts } from '../model/fonts';
@@ -31,7 +30,6 @@ let activeBookId: string | null = null;
 export function setActiveBook(id: string | null) {
   activeBookId = id;
 }
-export const activeBook = () => activeBookId;
 
 /**
  * 正在編的是不是數位教科書的原本（管理員從空白本建立的）。
@@ -60,8 +58,7 @@ export function loadDoc(id: string): Doc | null {
     // 舊存檔裡還沒轉的注釋，讀進來時一併轉成生字詞的註釋
     // 一欄裡擠了兩個元件的舊壞資料也在這裡拆回一個元件一欄（見 oneBlockPerColumn）
     // 舊版字型選單存下的字型設定換成現在選單上的那一套（見 model/fonts.ts）
-    // 拉過邊的舊圖存的是框高（圖在框裡裁成填滿），轉成等效的裁切（見 legacyImageBoxToCrop）
-    return legacyImageBoxToCrop(withCurrentFonts(oneBlockPerColumn(footnotesToWordNotes(withoutModules(ensureUniqueDocIds({ ...doc, footnotes: doc.footnotes ?? [] }))))));
+    return withCurrentFonts(oneBlockPerColumn(footnotesToWordNotes(withoutModules(ensureUniqueDocIds({ ...doc, footnotes: doc.footnotes ?? [] })))));
   } catch {
     return null;
   }

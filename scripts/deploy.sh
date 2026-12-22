@@ -10,9 +10,6 @@ REPO="textbookforwork/textbook-editor"
 MSG="${1:-更新編輯器}"
 
 cd "$SRC"
-# 先自己刪掉 dist：Vite 打包前清空 dist 的那一步在 Windows 上會讓 node 當掉（0xC0000409），
-# 沒有錯誤訊息、結束碼 127。dist 不存在時打包正常（2026-12-18 查到）
-rm -rf dist
 npm run build >/dev/null
 npm test >/dev/null
 
@@ -25,27 +22,12 @@ git fetch -q origin
 git reset -q --hard origin/main
 
 # 師生同步搬來的真實出版社封面沒有用到，線上 repo 是公開的，不上傳（2026-11-11）
-# .playwright-mcp 是瀏覽器測試留下的截圖與紀錄：它靠自己資料夾裡的 .gitignore 擋，但 .gitignore 本身被排除了，要整個資料夾排掉
-if command -v rsync >/dev/null; then
-  rsync -a --delete --exclude=node_modules --exclude=dist --exclude=.git --exclude=.github --exclude=.playwright-mcp \
-    --exclude=.gitignore --exclude=.DS_Store \
-    --exclude='public/assets/covers/english-6.jpg' --exclude='public/assets/covers/guowen-2b.jpg' \
-    --exclude='public/assets/covers/guoyu-6b.jpg' --exclude='public/assets/covers/math-2b.jpg' \
-    --exclude='public/assets/covers/science-5b.jpg' --exclude='public/assets/covers/social-5b.jpg' \
-    "$SRC/" "$CLONE/"
-else
-  # Windows 的 Git Bash 沒有 rsync：改用 robocopy 鏡像，排除的東西同上（排除的資料夾在目的地也不會被刪）
-  rc=0
-  MSYS_NO_PATHCONV=1 robocopy "$(cygpath -w "$SRC")" "$(cygpath -w "$CLONE")" /MIR \
-    /XD node_modules dist .git .github .playwright-mcp \
-    /XF .gitignore .DS_Store english-6.jpg guowen-2b.jpg guoyu-6b.jpg math-2b.jpg science-5b.jpg social-5b.jpg \
-    /NFL /NDL /NJH /NJS /NP >/dev/null || rc=$?
-  # robocopy 的結束碼 0～7 都是成功（有沒有複製、有沒有刪），8 以上才是失敗
-  if [ "$rc" -ge 8 ]; then
-    echo "robocopy 同步失敗（結束碼 ${rc}）" >&2
-    exit 1
-  fi
-fi
+rsync -a --delete --exclude=node_modules --exclude=dist --exclude=.git --exclude=.github \
+  --exclude=.gitignore --exclude=.DS_Store \
+  --exclude='public/assets/covers/english-6.jpg' --exclude='public/assets/covers/guowen-2b.jpg' \
+  --exclude='public/assets/covers/guoyu-6b.jpg' --exclude='public/assets/covers/math-2b.jpg' \
+  --exclude='public/assets/covers/science-5b.jpg' --exclude='public/assets/covers/social-5b.jpg' \
+  "$SRC/" "$CLONE/"
 git add -A
 if git diff --cached --quiet; then
   echo "線上版已經是最新，沒有東西要推"

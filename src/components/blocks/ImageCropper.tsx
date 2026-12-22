@@ -206,8 +206,7 @@ const Bar = styled.div`
   writing-mode: horizontal-tb;
 `;
 
-/** 取消、完成：背景圖的調整模式也用這一組（PageBackgroundAdjuster）。 */
-export const Ghost = styled.button`
+const Ghost = styled.button`
   min-block-size: 32px;
   padding: 0 14px;
   border: none;
@@ -221,7 +220,7 @@ export const Ghost = styled.button`
   &:hover { color: ${(p) => p.theme.text.primary}; }
 `;
 
-export const Done = styled.button`
+const Done = styled.button`
   ${primaryButtonCss}
   min-block-size: 32px;
   padding: 0 16px;

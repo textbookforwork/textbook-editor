@@ -5,7 +5,6 @@ import { urlOf } from '../editor/assets';
 import type { Page } from '../model/paginate';
 import type { DocSettings, PageBackground } from '../model/types';
 import { useReaderText } from '../reader/readerPrefs';
-import { bgRect } from '../model/pageBackground';
 
 /**
  * 這一頁的背景。掛在「這一頁的第一列」上；那一列若是從上一頁接續下來的，
@@ -17,23 +16,12 @@ export function backgroundOf(page: Page): PageBackground | undefined {
   return first.row.pageBackground;
 }
 
-export function backgroundStyle(bg: PageBackground | undefined, pageW: number, pageH: number): React.CSSProperties {
+function backgroundStyle(bg: PageBackground | undefined): React.CSSProperties {
   if (!bg) return {};
   const url = bg.assetId ? urlOf(bg.assetId) : undefined;
-  const color = bg.color ? { backgroundColor: bg.color } : {};
-  if (!url) return color;
-  const r = bgRect(bg, pageW, pageH);
-  if (!r) {
-    return { ...color, backgroundImage: `url(${url})`, backgroundSize: 'cover', backgroundPosition: 'center' };
-  }
-  // 調過位置與大小：照頁座標畫，超出頁面的由頁面裁掉。從框的外緣算起，跟 bgRect 用同一組頁寬頁高
   return {
-    ...color,
-    backgroundImage: `url(${url})`,
-    backgroundRepeat: 'no-repeat',
-    backgroundOrigin: 'border-box',
-    backgroundSize: `${r.w}px ${r.h}px`,
-    backgroundPosition: `${r.x}px ${r.y}px`,
+    ...(bg.color ? { backgroundColor: bg.color } : {}),
+    ...(url ? { backgroundImage: `url(${url})`, backgroundSize: 'cover', backgroundPosition: 'center' } : {}),
   };
 }
 
@@ -50,10 +38,6 @@ type Props = {
   thumbnail?: boolean;
   /** 頁面大小。不給就是固定的頁座標；流式排版的閱讀畫面傳螢幕換算後的大小（要跟分頁用的同一個）。 */
   pageSize?: PageDims;
-  /** 換掉這一頁的背景（調整背景圖時畫還沒存的那一份）。 */
-  backgroundOverride?: PageBackground;
-  /** 調整背景圖時，頁面上的內容淡化，看得清楚圖落在哪裡。 */
-  dimContent?: boolean;
 };
 
 /**
@@ -62,7 +46,7 @@ type Props = {
  * 頁面本身永遠是固定尺寸，靠 transform 等比縮放——
  * 不是重新排版。所以任何螢幕上看到的都是同一份分頁結果。
  */
-export function PageView({ page, settings, scale, rowIndexOf, rowCount = 0, thumbnail = false, pageSize, backgroundOverride, dimContent = false }: Props) {
+export function PageView({ page, settings, scale, rowIndexOf, rowCount = 0, thumbnail = false, pageSize }: Props) {
   // 閱讀設定把字調大、行距調寬時，自動切頁的頁裝不下：頁碼照原本切法不變，放不下的在這一頁裡捲動（跟流式一樣）
   const reader = useReaderText();
   const size = pageSize ?? PAGE_SIZE[settings.aspectRatio];
@@ -101,7 +85,6 @@ export function PageView({ page, settings, scale, rowIndexOf, rowCount = 0, thum
         $horizontalPanels={horizontalPanels}
         $thumbnail={thumbnail}
         $readerScroll={readerScroll}
-        $dim={dimContent}
         data-vertical={vertical || undefined}
         data-layout={flow ? 'flow' : 'paged'}
         onWheel={onWheel}
@@ -109,7 +92,7 @@ export function PageView({ page, settings, scale, rowIndexOf, rowCount = 0, thum
           width: size.width,
           height: size.height,
           transform: `scale(${scale})`,
-          ...backgroundStyle(backgroundOverride ?? backgroundOf(page), size.width, size.height),
+          ...backgroundStyle(backgroundOf(page)),
         }}
       >
         {horizontalPanels
@@ -159,7 +142,6 @@ const Sheet = styled.div<{
   $horizontalPanels?: boolean;
   $thumbnail?: boolean;
   $readerScroll?: boolean;
-  $dim?: boolean;
 }>`
   transform-origin: top left;
   background: ${(p) => p.theme.surface.raised};
@@ -190,8 +172,6 @@ const Sheet = styled.div<{
     &[data-scrolling]::-webkit-scrollbar-thumb { background: ${p.theme.border.default}; }
   `}
   writing-mode: ${(p) => (p.$vertical ? 'vertical-rl' : 'horizontal-tb')};
-  /* 調整背景圖時內容淡化：只淡內容，背景（畫在 Sheet 自己身上）維持原樣 */
-  ${(p) => (p.$dim ? '& > * { opacity: 0.3; }' : '')}
   display: flex;
   flex-direction: ${(p) => (p.$horizontalPanels ? 'row' : 'column')};
   gap: ${(p) => (p.$horizontalPanels ? `${PAGE_PADDING}px` : '0')};
